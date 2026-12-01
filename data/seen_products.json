@@ -2469,9 +2469,9 @@
     "url": "https://www.amazon.in/dp/B0FHKKZ31K"
   },
   "amazon:B0FHKLTSS6": {
-    "in_stock": true,
-    "mrp": "1799",
-    "price": "899",
+    "in_stock": false,
+    "mrp": "",
+    "price": "",
     "store": "Amazon",
     "title": "Hot Wheels Toy Ferrari Cars, Die-Cast 5-Pack in 1:64 Scale, Officially Licensed Set of 5 Ferrari Collectible Vehicles",
     "url": "https://www.amazon.in/dp/B0FHKLTSS6"
@@ -2495,7 +2495,7 @@
   "amazon:B0FK1LVGMQ": {
     "in_stock": true,
     "mrp": "1999",
-    "price": "1369",
+    "price": "1349",
     "store": "Amazon",
     "title": "Hot Wheels 1:64 Scale Premium Race Team Oracle RED Bull - Driver 1 Die-Cast Formula 1® Collectible Toy Race Car with Real Riders Tires & Metal/Metal Body & Chassis",
     "url": "https://www.amazon.in/dp/B0FK1LVGMQ"
@@ -2619,6 +2619,14 @@
     "store": "Amazon",
     "title": "Hot Wheels HW Euro Jaguar XJC V12 Coupe Toy Car (JJK22-N7C5)",
     "url": "https://www.amazon.in/dp/B0H8Y7NZHK"
+  },
+  "amazon:B0HB5PLJDQ": {
+    "in_stock": true,
+    "mrp": "1999",
+    "price": "1499",
+    "store": "Amazon",
+    "title": "Hot Wheels BMW M4 GT3 HW Starting Grid Ages 3 and Up 73/250 (White)",
+    "url": "https://www.amazon.in/dp/B0HB5PLJDQ"
   },
   "amazon:B0HCCH14B5": {
     "in_stock": true,
