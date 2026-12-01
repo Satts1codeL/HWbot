@@ -2350,8 +2350,8 @@
   },
   "amazon:B08QXTY7GM": {
     "in_stock": true,
-    "mrp": "1199",
-    "price": "587",
+    "mrp": "1124",
+    "price": "580",
     "store": "Amazon",
     "title": "Hot Wheels Cars, Set of 2 Color Reveal Vehicles in 1:64 Scale with Surprise Initial Reveal & Repeat Color-Change Feature in Very Warm & ICY Cold Water (Styles May Vary)",
     "url": "https://www.amazon.in/dp/B08QXTY7GM"
@@ -2380,10 +2380,26 @@
     "title": "Hot Wheels Track Creator Starter Pack with 1:64 Scale Die-Cast Toy Vehicle, 10 Feet of Speed Snap Flex & Molded Tracks & 2 Adaptors",
     "url": "https://www.amazon.in/dp/B0DL6B2WV6"
   },
+  "amazon:B0DMWBV3K2": {
+    "in_stock": true,
+    "mrp": "1999",
+    "price": "999",
+    "store": "Amazon",
+    "title": "Hot Wheels Premium Car Culture Toyota Supra 2-Pack of 1:64 Scale Vehicles, Unique Pairings, Real Riders™ Tires, Metal/Metal™ Chassis, Toy for Collectors",
+    "url": "https://www.amazon.in/dp/B0DMWBV3K2"
+  },
+  "amazon:B0DR3NCMRY": {
+    "in_stock": true,
+    "mrp": "1499",
+    "price": "1499",
+    "store": "Amazon",
+    "title": "Hot Wheels Premium Collectible Toy Car 1:64 Scale Honda Civic FD2 Type-R, Ronin Run 2 with Real Tires",
+    "url": "https://www.amazon.in/dp/B0DR3NCMRY"
+  },
   "amazon:B0FHKKZ31K": {
     "in_stock": true,
-    "mrp": "3499",
-    "price": "1295",
+    "mrp": "2999",
+    "price": "1249",
     "store": "Amazon",
     "title": "Hot Wheels 1:64 Scale 5-Pack Formula 1 Die-Cast Toy Cars, Set of 5 Officially Licensed, Collectible F1 Race Cars for Play or Display",
     "url": "https://www.amazon.in/dp/B0FHKKZ31K"
@@ -2411,6 +2427,14 @@
     "store": "Amazon",
     "title": "Hot Wheels Toy Cars & Trucks, Let’s Race 5-Pack, Set of 5 1:64 Scale Die-Cast Vehicles from the Animated Netflix Show, Play or Display",
     "url": "https://www.amazon.in/dp/B0FHKRS44G"
+  },
+  "amazon:B0FK1LVGMQ": {
+    "in_stock": true,
+    "mrp": "1999",
+    "price": "1369",
+    "store": "Amazon",
+    "title": "Hot Wheels 1:64 Scale Premium Race Team Oracle RED Bull - Driver 1 Die-Cast Formula 1® Collectible Toy Race Car with Real Riders Tires & Metal/Metal Body & Chassis",
+    "url": "https://www.amazon.in/dp/B0FK1LVGMQ"
   },
   "amazon:B0FLF412NF": {
     "in_stock": true,
@@ -2455,7 +2479,7 @@
   "amazon:B0GT4GQ6V5": {
     "in_stock": true,
     "mrp": "999",
-    "price": "299",
+    "price": "298",
     "store": "Amazon",
     "title": "Hot Wheels 2023 Nissan Z Then and Now Ages 3 and Up 121/250 (Orange)",
     "url": "https://www.amazon.in/dp/B0GT4GQ6V5"
@@ -2507,6 +2531,14 @@
     "store": "Amazon",
     "title": "Hot Wheels 82 Toyota Supra Then and Now Ages 3 and Up 190/250 (Grey)",
     "url": "https://www.amazon.in/dp/B0H7CQRM9K"
+  },
+  "amazon:B0H7CSQ5NP": {
+    "in_stock": true,
+    "mrp": "499",
+    "price": "309",
+    "store": "Amazon",
+    "title": "Hot Wheels 11 Corvette Grand Sport Then and Now Ages 3 and Up 189/250 (White)",
+    "url": "https://www.amazon.in/dp/B0H7CSQ5NP"
   },
   "amazon:B0H7CV97R4": {
     "in_stock": true,
@@ -2588,6 +2620,38 @@
     "title": "Hot Wheels 1:64 Scale Die-Cast Toy Cars -Pack of 1 (Assorted Model, Color May Vary, Come Random Car)",
     "url": "https://www.amazon.in/dp/B0HJVZJWM2"
   },
+  "amazon:B0HJWLF62J": {
+    "in_stock": false,
+    "mrp": "",
+    "price": "",
+    "store": "Amazon",
+    "title": "Hot Wheels 1:64 Scale Die-Cast Toy Cars -Pack of 1 (Assorted Model, Color May Vary, Come Random Car)",
+    "url": "https://www.amazon.in/dp/B0HJWLF62J"
+  },
+  "amazon:B0HKN72Q6L": {
+    "in_stock": true,
+    "mrp": "999",
+    "price": "309",
+    "store": "Amazon",
+    "title": "Hot Wheels Maserati Tipo 61 HW Starting Grid 1:64 Scale Die-cast Car Toy Vehicle 123/250 (Black)",
+    "url": "https://www.amazon.in/dp/B0HKN72Q6L"
+  },
+  "amazon:B0HKN94LRG": {
+    "in_stock": true,
+    "mrp": "999",
+    "price": "389",
+    "store": "Amazon",
+    "title": "Hot Wheels 19 Mercedes-Benz A-Class Compact Kings 1:64 Scale Die-cast Car Toy Vehicle 210/250 (Black)",
+    "url": "https://www.amazon.in/dp/B0HKN94LRG"
+  },
+  "amazon:B0HKNDGJXY": {
+    "in_stock": true,
+    "mrp": "999",
+    "price": "344",
+    "store": "Amazon",
+    "title": "Hot Wheels 16 Cadillac ATS-V R Nightspeed 1:64 Scale Die-cast Car Toy Vehicle 90/250 (Grey)",
+    "url": "https://www.amazon.in/dp/B0HKNDGJXY"
+  },
   "amazon:B0HKNDM2D2": {
     "in_stock": true,
     "mrp": "999",
@@ -2603,6 +2667,14 @@
     "store": "Amazon",
     "title": "Hot Wheels X-Cceleron Exoticars 1:64 Scale Die-cast Car Toy Vehicle 75/250 (Black)",
     "url": "https://www.amazon.in/dp/B0HKNJKKPF"
+  },
+  "amazon:B0HKNJWZKC": {
+    "in_stock": true,
+    "mrp": "999",
+    "price": "449",
+    "store": "Amazon",
+    "title": "Hot Wheels Porsche 911 Carrera RS 2.7 Then and Now 1:64 Scale Die-cast Car Toy Vehicle 208/250 (Maroon)",
+    "url": "https://www.amazon.in/dp/B0HKNJWZKC"
   },
   "amazon:B0HKNRKVDL": {
     "in_stock": true,
@@ -2622,7 +2694,7 @@
   },
   "amazon:B0HKPFK3DJ": {
     "in_stock": true,
-    "mrp": "1999",
+    "mrp": "999",
     "price": "499",
     "store": "Amazon",
     "title": "Hot Wheels McLAREN W1 5/10 (Green)",
@@ -2876,6 +2948,14 @@
     "title": "HOT WHEELS NIGHTSPEED 7/10 16 CADILLAC ATS-V R TOY CAR",
     "url": "https://www.flipkart.com/hot-wheels-nightspeed-7-10-16-cadillac-ats-v-r-toy-car/p/itm2808b9b5e8704?pid=VPAHPVZNFRSQC7WD"
   },
+  "flipkart:VPAHPZWG4RJJ6944": {
+    "in_stock": true,
+    "mrp": "549",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS 70 Dodge Charger Tooned Ages 3 and Up 188/250 (White)",
+    "url": "https://www.flipkart.com/hot-wheels-70-dodge-charger-tooned-ages-3-up-188-250-white/p/itm76c606909f1aa?pid=VPAHPZWG4RJJ6944"
+  },
   "flipkart:VPAHQ2EEYDECEKMH": {
     "in_stock": true,
     "mrp": "699",
@@ -2964,6 +3044,30 @@
     "title": "HOT WHEELS EXOTICARS 3/10 MCMURTRY SPEIRING TOY CAR",
     "url": "https://www.flipkart.com/hot-wheels-exoticars-3-10-mcmurtry-speiring-toy-car/p/itm64cd6e3e67d67?pid=VPAHS8FUWUJ7AZMJ"
   },
+  "flipkart:VPAHS9BEFVHM4VSZ": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS 66 Buick Riviera",
+    "url": "https://www.flipkart.com/hot-wheels-66-buick-riviera/p/itmf1024d98d3fca?pid=VPAHS9BEFVHM4VSZ"
+  },
+  "flipkart:VPAHS9KQQWVYYFXT": {
+    "in_stock": true,
+    "mrp": "999",
+    "price": "699",
+    "store": "Flipkart",
+    "title": "HOT WHEELS 65 mustang 2+2 fastback",
+    "url": "https://www.flipkart.com/hot-wheels-65-mustang-2-2-fastback/p/itmeegz7whnvkgsm?pid=VPAHS9KQQWVYYFXT"
+  },
+  "flipkart:VPAHSXZGSQWVX8AF": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS MINI JCW ELECTRIC",
+    "url": "https://www.flipkart.com/hot-wheels-mini-jcw-electric/p/itm03956dc39d51e?pid=VPAHSXZGSQWVX8AF"
+  },
   "flipkart:VPAHT8V5H72NGHNM": {
     "in_stock": true,
     "mrp": "699",
@@ -2988,6 +3092,14 @@
     "title": "HOT WHEELS MAILED IT",
     "url": "https://www.flipkart.com/hot-wheels-mailed/p/itm41cc631979b1f?pid=VPAHT8VQGZHG7NZY"
   },
+  "flipkart:VPAHT8WEAWVXQU2C": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS TIME SHIFTER",
+    "url": "https://www.flipkart.com/hot-wheels-time-shifter/p/itm18f79761c10b9?pid=VPAHT8WEAWVXQU2C"
+  },
   "flipkart:VPAHT8WNDYAVJZQ4": {
     "in_stock": true,
     "mrp": "699",
@@ -2995,6 +3107,14 @@
     "store": "Flipkart",
     "title": "HOT WHEELS MID MILL",
     "url": "https://www.flipkart.com/hot-wheels-mid-mill/p/itm4a04f37ce5fce?pid=VPAHT8WNDYAVJZQ4"
+  },
+  "flipkart:VPAHT8WWFPNFGGZF": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS PUNK ROD",
+    "url": "https://www.flipkart.com/hot-wheels-punk-rod/p/itm59f8d4e5a7b86?pid=VPAHT8WWFPNFGGZF"
   },
   "flipkart:VPAHT8XW5EKQUHMT": {
     "in_stock": true,
@@ -3020,6 +3140,14 @@
     "title": "HOT WHEELS MAD DRIP",
     "url": "https://www.flipkart.com/hot-wheels-mad-drip/p/itmdd47092db7e09?pid=VPAHT8Y72YF7Z6WH"
   },
+  "flipkart:VPAHT8Y8ZKKFFTZN": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS GO REALLA FAST",
+    "url": "https://www.flipkart.com/hot-wheels-go-realla-fast/p/itm2a06bff836dc3?pid=VPAHT8Y8ZKKFFTZN"
+  },
   "flipkart:VPAHT8YDVXCZHZKR": {
     "in_stock": true,
     "mrp": "699",
@@ -3035,6 +3163,30 @@
     "store": "Flipkart",
     "title": "HOT WHEELS NIGHTSPEED 9/10 CORVTTE C7 Z06 TOY CAR",
     "url": "https://www.flipkart.com/hot-wheels-nightspeed-9-10-corvtte-c7-z06-toy-car/p/itm0e27a0a38b58a?pid=VPAHT974HQPQVHVF"
+  },
+  "flipkart:VPAHT978HZGYSYVD": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "648",
+    "store": "Flipkart",
+    "title": "HOT WHEELS HW HALL OF FAMES 2/5 CELERO GT TOY CAR",
+    "url": "https://www.flipkart.com/hot-wheels-hw-hall-fames-2-5-celero-gt-toy-car/p/itm66d11be026e02?pid=VPAHT978HZGYSYVD"
+  },
+  "flipkart:VPAHT9PEGCGZEJRQ": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "489",
+    "store": "Flipkart",
+    "title": "HOT WHEELS EXOTICARS 10/10 MACH SPEEDER TOY CAR",
+    "url": "https://www.flipkart.com/hot-wheels-exoticars-10-10-mach-speeder-toy-car/p/itm976699634f06a?pid=VPAHT9PEGCGZEJRQ"
+  },
+  "flipkart:VPAHT9PG6QV8CTMU": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "489",
+    "store": "Flipkart",
+    "title": "HOT WHEELS HW J IMPORTS 5/10 89 MAZDA SAVANNA RX-7 FC3S TOY CAR",
+    "url": "https://www.flipkart.com/hot-wheels-hw-j-imports-5-10-89-mazda-savanna-rx-7-fc3s-toy-car/p/itma8685e229a054?pid=VPAHT9PG6QV8CTMU"
   },
   "flipkart:VPAHT9PHHFGQZQXB": {
     "in_stock": true,
@@ -3099,6 +3251,14 @@
     "store": "Flipkart",
     "title": "HOT WHEELS MASERATI TIPO GT",
     "url": "https://www.flipkart.com/hot-wheels-maserati-tipo-gt/p/itm3352a7a5beee8?pid=VPAHTAZ4NYXWYC53"
+  },
+  "flipkart:VPAHTBFEVXTG7UJ2": {
+    "in_stock": true,
+    "mrp": "999",
+    "price": "695",
+    "store": "Flipkart",
+    "title": "HOT WHEELS GAZELLA GT",
+    "url": "https://www.flipkart.com/hot-wheels-gazella-gt/p/itm290afa8391799?pid=VPAHTBFEVXTG7UJ2"
   },
   "flipkart:VPAHTDFZPWSNNFKU": {
     "in_stock": true,
