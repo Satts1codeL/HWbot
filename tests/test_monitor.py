@@ -193,13 +193,15 @@ class MonitorStateAndCliTests(unittest.TestCase):
             "4": _make_product("4", "Hot Wheels Dino 206 GT (150/250) Die Cast Toy Car"),
             "5": _make_product("5", "Hot Wheels Mcmurtry Spirling Die Cast Car #25/250"),
             "6": _make_product("6", "Hot Wheels Custom '66 Toronado Die Cast Car"),
+            "7": _make_product("7", "Hot Wheels Tooned Volkswagen Golf Mk1 Die Cast Car"),
+            "8": _make_product("8", "Hot Wheels Tooned Bone Shaker Die Cast Car"),
         }
         alerts, passed, excluded = monitor.evaluate_alerts(products, {})
-        self.assertEqual(passed, 4)
-        self.assertEqual(excluded, 2)
+        self.assertEqual(passed, 5)
+        self.assertEqual(excluded, 3)
         self.assertEqual(
             {a.product.product_id for a in alerts},
-            {"3", "4", "5", "6"},
+            {"3", "4", "5", "6", "7"},
         )
 
     def test_telegram_message_format(self) -> None:
