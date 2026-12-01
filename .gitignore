@@ -37,3 +37,4 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+data/blinkit_seen.json

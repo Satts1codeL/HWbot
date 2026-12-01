@@ -1,0 +1,200 @@
+"""Unit tests for FirstCry/Blinkit scrapers, deliverability filtering, and monitor state."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import MagicMock, patch
+
+import config
+import monitor
+from notifier import AlertEvent, format_telegram_message
+import scraper
+
+
+def _make_product(
+    pid: str,
+    title: str = "Hot Wheels Porsche 911 GT3",
+    in_stock: bool = True,
+    stock_qty: int | None = 5,
+    store: str = "FirstCry",
+) -> scraper.Product:
+    return scraper.Product(
+        product_id=pid,
+        title=title,
+        brand="Hot Wheels",
+        price="179",
+        mrp="179",
+        url=f"https://example.com/{pid}",
+        in_stock=in_stock,
+        stock_qty=stock_qty,
+        store=store,
+    )
+
+
+class FirstCryDeliveryFilterTests(unittest.TestCase):
+    def test_drops_undeliverable_in_stock_items_for_pincode(self) -> None:
+        session = MagicMock()
+        resp = MagicMock()
+        resp.json.return_value = {
+            "Result": {
+                "IsServicable": 12,
+                "groupserviceability": {
+                    "101": 1,
+                    "102": 0,
+                },
+            }
+        }
+        session.post.return_value = resp
+
+        products = {
+            "101": _make_product("101", in_stock=True),
+            "102": _make_product("102", in_stock=True),
+            "103": _make_product("103", in_stock=False, stock_qty=0),
+        }
+
+        filtered = scraper._filter_firstcry_deliverable(session, products, "700152")
+        self.assertEqual(set(filtered.keys()), {"101", "103"})
+        session.post.assert_called_once()
+
+    def test_skips_delivery_check_when_pincode_is_zero(self) -> None:
+        session = MagicMock()
+        products = {"101": _make_product("101", in_stock=True)}
+        filtered = scraper._filter_firstcry_deliverable(session, products, "0")
+        self.assertEqual(filtered, products)
+        session.post.assert_not_called()
+
+    def test_keeps_items_if_delivery_api_errors(self) -> None:
+        session = MagicMock()
+        session.post.side_effect = RuntimeError("timeout")
+        products = {"101": _make_product("101", in_stock=True)}
+        filtered = scraper._filter_firstcry_deliverable(session, products, "700152")
+        self.assertEqual(filtered, products)
+
+
+class BlinkitScraperTests(unittest.TestCase):
+    def test_parse_blinkit_payload_filters_to_hot_wheels(self) -> None:
+        payload = {
+            "response": {
+                "snippets": [
+                    {
+                        "data": {
+                            "product_id": "1413904",
+                            "name": {"text": "Hot Wheels '85 Honda City Turbo II Die Cast Car"},
+                            "brand_name": {"text": "Hot Wheels"},
+                            "inventory": 3,
+                            "is_sold_out": False,
+                            "product_state": "available",
+                            "normal_price": {"text": "₹179"},
+                            "mrp": {"text": "₹179"},
+                        }
+                    },
+                    {
+                        "data": {
+                            "product_id": "999999",
+                            "name": {"text": "Uno Card Game"},
+                            "brand_name": {"text": "Mattel"},
+                            "inventory": 5,
+                            "is_sold_out": False,
+                            "product_state": "available",
+                            "normal_price": {"text": "₹150"},
+                        }
+                    },
+                ],
+                "pagination": {"next_url": "/v1/layout/search?offset=12"},
+            }
+        }
+        products, next_url = scraper.parse_blinkit_payload(payload)
+        self.assertEqual(list(products.keys()), ["blinkit:1413904"])
+        p = products["blinkit:1413904"]
+        self.assertTrue(p.in_stock)
+        self.assertEqual(p.stock_qty, 3)
+        self.assertEqual(p.store, "Blinkit")
+        self.assertEqual(next_url, "/v1/layout/search?offset=12")
+
+    @patch("scraper._create_http_session")
+    def test_fetch_blinkit_products_applies_proxy_and_403_message(
+        self, mock_session_factory: MagicMock
+    ) -> None:
+        session = MagicMock()
+        session.headers = {}
+        session.proxies = {}
+        resp = MagicMock()
+        resp.status_code = 403
+        session.post.return_value = resp
+        mock_session_factory.return_value = session
+
+        with self.assertRaises(RuntimeError) as ctx:
+            scraper.fetch_blinkit_products("22.4676", "88.4260", proxy=None)
+        self.assertIn("BLINKIT_PROXY", str(ctx.exception))
+
+        resp.status_code = 200
+        resp.json.return_value = {"response": {"snippets": []}}
+        scraper.fetch_blinkit_products(
+            "22.4676", "88.4260", proxy="http://127.0.0.1:8080"
+        )
+        self.assertEqual(
+            session.proxies,
+            {"http": "http://127.0.0.1:8080", "https": "http://127.0.0.1:8080"},
+        )
+
+
+class MonitorStateAndCliTests(unittest.TestCase):
+    def test_save_state_marks_absent_succeeded_store_items_out_of_stock(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+            previous = {
+                "blinkit:1413904": {
+                    "title": "Hot Wheels Honda City",
+                    "price": "179",
+                    "mrp": "179",
+                    "url": "https://blinkit.com/prn/x/prid/1413904",
+                    "in_stock": True,
+                    "store": "Blinkit",
+                },
+                "101": {
+                    "title": "Hot Wheels Porsche",
+                    "price": "179",
+                    "mrp": "179",
+                    "url": "https://firstcry.com/101",
+                    "in_stock": True,
+                },
+            }
+            live = {"101": _make_product("101", in_stock=True)}
+            monitor.save_state(
+                state_path,
+                live,
+                previous,
+                succeeded_stores={"FirstCry", "Blinkit"},
+            )
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertFalse(saved["blinkit:1413904"]["in_stock"])
+            self.assertTrue(saved["101"]["in_stock"])
+
+    def test_resolve_target_stores_and_enabled_stores(self) -> None:
+        self.assertEqual(config.ENABLED_STORES, ("FirstCry", "Blinkit"))
+        self.assertEqual(monitor._resolve_target_stores(""), ("FirstCry", "Blinkit"))
+        self.assertEqual(monitor._resolve_target_stores("blinkit"), ("Blinkit",))
+        with self.assertRaises(ValueError):
+            monitor._resolve_target_stores("unknownstore")
+
+    def test_exclude_and_priority_filters(self) -> None:
+        self.assertTrue(monitor.is_excluded("Hot Wheels Color Shifters Splash Track Set"))
+        self.assertFalse(monitor.is_excluded("Hot Wheels Circle Tracker"))
+        self.assertTrue(monitor.is_priority("Hot Wheels '85 Honda City Turbo II"))
+
+    def test_telegram_message_format(self) -> None:
+        alert = AlertEvent(
+            product=_make_product("blinkit:1", "Hot Wheels '85 Honda City", store="Blinkit"),
+            event_type="IN_STOCK",
+            priority=True,
+        )
+        msg = format_telegram_message(alert)
+        self.assertIn("🔥 PRIORITY | ✅ IN STOCK | Blinkit", msg)
+        self.assertIn("View on Blinkit", msg)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -36,6 +36,7 @@ jobs:
           FIRSTCRY_PINCODE: ${{ secrets.FIRSTCRY_PINCODE }}
           LOCATION_LAT: ${{ secrets.LOCATION_LAT }}
           LOCATION_LON: ${{ secrets.LOCATION_LON }}
+          BLINKIT_PROXY: ${{ secrets.BLINKIT_PROXY }}
         run: python monitor.py
 
       - name: Commit updated seen_products.json

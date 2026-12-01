@@ -64,10 +64,28 @@ def load_state(state_file: Path) -> dict[str, dict[str, Any]]:
     return data
 
 
-def save_state(state_file: Path, products: dict[str, Product], previous_state: dict[str, dict[str, Any]]) -> None:
+def save_state(
+    state_file: Path,
+    products: dict[str, Product],
+    previous_state: dict[str, dict[str, Any]],
+    succeeded_stores: set[str] | None = None,
+) -> None:
     """Persist product state deterministically so git diffs stay clean."""
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    merged: dict[str, dict[str, Any]] = dict(previous_state)
+    merged: dict[str, dict[str, Any]] = {}
+    for pid, entry in previous_state.items():
+        if not isinstance(entry, dict):
+            continue
+        copied = dict(entry)
+        if (
+            succeeded_stores
+            and pid not in products
+            and _infer_store_from_state(pid, copied) in succeeded_stores
+            and copied.get("in_stock")
+        ):
+            copied["in_stock"] = False
+        merged[pid] = copied
+
     for pid, product in products.items():
         merged[pid] = product.to_state_dict()
 
@@ -122,7 +140,7 @@ def evaluate_alerts(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Monitor Hot Wheels stock & new listings on FirstCry India."
+        description="Monitor Hot Wheels stock & new listings on FirstCry India & Blinkit."
     )
     parser.add_argument(
         "--seed",
@@ -135,11 +153,47 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Print alerts that would be sent without messaging Telegram or saving state.",
     )
     parser.add_argument(
+        "--stores",
+        type=str,
+        default="",
+        help="Comma-separated store names to monitor (defaults to config.ENABLED_STORES).",
+    )
+    parser.add_argument(
+        "--state-file",
+        type=Path,
+        default=config.STATE_FILE,
+        help="Path to JSON state file (defaults to data/seen_products.json).",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging.",
     )
     return parser.parse_args(argv)
+
+
+_CANONICAL_STORES = {
+    "firstcry": "FirstCry",
+    "blinkit": "Blinkit",
+    "flipkart": "Flipkart",
+    "amazon": "Amazon",
+}
+
+
+def _resolve_target_stores(raw_stores: str) -> tuple[str, ...]:
+    if not raw_stores.strip():
+        return config.ENABLED_STORES
+    resolved: list[str] = []
+    for part in raw_stores.split(","):
+        key = part.strip().lower()
+        if not key:
+            continue
+        canonical = _CANONICAL_STORES.get(key)
+        if canonical is None:
+            raise ValueError(f"Unknown store name: {part.strip()!r}")
+        if canonical not in resolved:
+            resolved.append(canonical)
+    return tuple(resolved) if resolved else config.ENABLED_STORES
 
 
 def _infer_store_from_state(product_id: str, entry: dict[str, Any]) -> str:
@@ -173,18 +227,25 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     load_dotenv()
-    pincode = os.getenv("FIRSTCRY_PINCODE", "").strip() or "0"
+    pincode = os.getenv("FIRSTCRY_PINCODE", "").strip() or config.DEFAULT_PINCODE
     lat = os.getenv("LOCATION_LAT", "").strip() or config.DEFAULT_LAT
     lon = os.getenv("LOCATION_LON", "").strip() or config.DEFAULT_LON
+    blinkit_proxy = (
+        os.getenv("BLINKIT_PROXY", "").strip()
+        or os.getenv("HTTPS_PROXY", "").strip()
+        or None
+    )
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-    state_exists = config.STATE_FILE.exists()
-    previous_state = load_state(config.STATE_FILE)
+    target_stores = _resolve_target_stores(args.stores)
+    state_file: Path = args.state_file
+    state_exists = state_file.exists()
+    previous_state = load_state(state_file)
 
     logger.info(
         "Fetching Hot Wheels listings across %s (pcode=%s, lat=%s, lon=%s)...",
-        ", ".join(config.ENABLED_STORES),
+        ", ".join(target_stores),
         pincode,
         lat,
         lon,
@@ -193,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         pincode=pincode,
         lat=lat,
         lon=lon,
+        stores=target_stores,
+        blinkit_proxy=blinkit_proxy,
     )
     in_stock_total = sum(1 for p in live_products.values() if p.in_stock)
     logger.info(
@@ -203,8 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         len(live_products) - in_stock_total,
     )
 
-    if not live_products:
-        logger.warning("No products returned from any store; skipping state update.")
+    if not succeeded_stores:
+        logger.warning("All configured store fetches failed; skipping state update.")
         return 1
 
     # Explicit --seed or automatic first-run seeding (for real runs)
@@ -220,11 +283,11 @@ def main(argv: list[str] | None = None) -> int:
             excluded_count,
         )
         if args.dry_run:
-            logger.info("[DRY RUN] Would seed %d products to %s.", len(live_products), config.STATE_FILE)
+            logger.info("[DRY RUN] Would seed %d products to %s.", len(live_products), state_file)
         else:
             base_state = {} if args.seed else previous_state
-            save_state(config.STATE_FILE, live_products, base_state)
-            logger.info("Seeded %d products into %s without sending alerts.", len(live_products), config.STATE_FILE)
+            save_state(state_file, live_products, base_state, succeeded_stores=succeeded_stores)
+            logger.info("Seeded %d products into %s without sending alerts.", len(live_products), state_file)
         return 0
 
     known_stores = _seeded_stores(previous_state)
@@ -255,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         if not state_exists:
             logger.info(
                 "[DRY RUN] No existing %s; previewing alerts against an empty baseline.",
-                config.STATE_FILE,
+                state_file,
             )
         elif new_stores:
             logger.info(
@@ -283,8 +346,8 @@ def main(argv: list[str] | None = None) -> int:
         sent = notifier.send_alerts(alerts)
         logger.info("Sent %d Telegram alert(s).", sent)
 
-    save_state(config.STATE_FILE, live_products, previous_state)
-    logger.info("Updated state in %s.", config.STATE_FILE)
+    save_state(state_file, live_products, previous_state, succeeded_stores=succeeded_stores)
+    logger.info("Updated state in %s.", state_file)
     return 0
 
 

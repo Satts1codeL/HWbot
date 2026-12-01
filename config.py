@@ -3,17 +3,23 @@
 from pathlib import Path
 
 # Store integration settings
-ENABLED_STORES = ("FirstCry", "Blinkit", "Flipkart", "Amazon")
+# Only FirstCry and Blinkit (quick delivery) are enabled.
+# Standard Flipkart/Amazon catalog listings are disabled because Flipkart Minutes
+# (HYPERLOCAL) requires an authenticated hyperlocal session and Amazon Fresh/Now
+# returns 0 Hot Wheels listings for 700152.
+ENABLED_STORES = ("FirstCry", "Blinkit")
 
 # Default GPS coordinates near pincode 700152 (Panchpota / Dhalua, Kolkata)
 DEFAULT_PINCODE = "700152"
 DEFAULT_LAT = "22.4676"
 DEFAULT_LON = "88.4260"
 
-# FirstCry internal JSON listing endpoint discovered during live recon
+# FirstCry internal JSON listing & pincode deliverability endpoints
 FIRSTCRY_API_URL = (
     "https://www.firstcry.com/svcs/ProductFilter.svc/GetSubcategoryWisePagingProducts"
 )
+FIRSTCRY_DELIVERY_URL = "https://www.firstcry.com/tatapi/oam/checkdeliveryinfo"
+FIRSTCRY_DELIVERY_BATCH_SIZE = 50
 FIRSTCRY_REFERER = (
     "https://www.firstcry.com/hot-wheels/toy-cars,-trains-and-vehicles/5/94/113"
 )

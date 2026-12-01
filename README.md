@@ -9,16 +9,14 @@
 [![Satts1codeL's GitHub activity graph](https://github-readme-activity-graph.vercel.app/graph?username=Satts1codeL&theme=github-compact&hide_border=true)](https://github.com/ashutosh00710/github-readme-activity-graph)
 
 
-Monitors Hot Wheels listings across **FirstCry India**, **Blinkit**, **Flipkart**, and **Amazon India** (`700152` / GPS `22.4676, 88.4260` by default), filters out non-car noise, tags high-interest castings/car brands, and sends instant Telegram alerts for in-stock listings, restocks, and out-of-stock updates.
+Monitors Hot Wheels listings across **FirstCry India** and **Blinkit** (quick delivery) for pincode `700152` / GPS `22.4676, 88.4260` by default, filters out non-car noise, tags high-interest castings/car brands, and sends instant Telegram alerts for in-stock listings, restocks, and out-of-stock updates.
 
 ## How It Works
 
 1. **Multi-Store Scraping (`scraper.py`)**:
-   - **FirstCry**: Internal `ProductFilter.svc/GetSubcategoryWisePagingProducts` JSON API with pincode filtering (`pcode` + `globalPincode` cookie).
-   - **Blinkit**: `POST /v1/layout/search` JSON API using `LOCATION_LAT` and `LOCATION_LON` dark-store headers.
-   - **Flipkart**: `flipkart.com/search?q=hot+wheels` (`__INITIAL_STATE__` JSON, recency + default sort).
-   - **Amazon India**: `amazon.in/s?k=hot+wheels` search result cards (`date-desc-rank` + default).
-   *(Zepto and Swiggy Instamart currently gate direct HTTP requests behind AWS WAF JavaScript bot challenges and are not included.)*
+   - **FirstCry**: Internal `ProductFilter.svc/GetSubcategoryWisePagingProducts` JSON API with pincode filtering (`pcode` + `globalPincode` cookie), followed by batch `tatapi/oam/checkdeliveryinfo` verification so undeliverable items for your pincode are excluded.
+   - **Blinkit**: `POST /v1/layout/search` JSON API using `LOCATION_LAT` and `LOCATION_LON` dark-store headers (and optional `BLINKIT_PROXY`).
+   *(Standard Flipkart/Amazon catalog monitors are disabled so non-quick-delivery listings are not alerted; Flipkart Minutes `HYPERLOCAL` requires an authenticated location session and Amazon Fresh/Now returns 0 Hot Wheels listings for `700152`. Zepto and Swiggy Instamart gate direct HTTP requests behind AWS WAF JavaScript bot challenges.)*
 2. **Noise Filtering & Priority Tagging (`config.py`, `monitor.py`)**:
    - **Hard Exclude**: Drops titles matching `HARD_EXCLUDE_KEYWORDS` (monster trucks, tracks, playsets, launchers, etc.).
    - **Priority Tagging**: Tags matches against `PRIORITY_KEYWORDS` (Pantone, Silver Series, F1, Porsche, Nissan, Ferrari, etc.) with `🔥 PRIORITY`.
@@ -74,9 +72,17 @@ The workflow at [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml)
 2. In your GitHub repo, go to **Settings → Secrets and variables → Actions** and add:
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_CHAT_ID`
-   - `FIRSTCRY_PINCODE`
+   - `FIRSTCRY_PINCODE` (defaults to `700152` if omitted)
+   - `LOCATION_LAT` / `LOCATION_LON` (optional; defaults to `22.4676` / `88.4260`)
+   - `BLINKIT_PROXY` (optional; Indian proxy URL if Blinkit's Cloudflare WAF blocks GitHub's US runner IP)
 3. Under **Settings → Actions → General → Workflow permissions**, ensure **Read and write permissions** is enabled (the workflow also declares `permissions: contents: write`) so it can commit updates to `data/seen_products.json`.
 4. Trigger the workflow once manually from the **Actions** tab (or wait for the first cron run) to seed `data/seen_products.json`.
+
+### Running Blinkit Locally from India (No Proxy Needed)
+If GitHub Actions' US runner IP is blocked by Blinkit/Cloudflare and you do not use `BLINKIT_PROXY`, you can run Blinkit alone every 5 minutes on your Windows PC using a separate state file (so it never conflicts with GitHub Actions commits):
+```powershell
+python monitor.py --stores Blinkit --state-file data/blinkit_seen.json
+```
 
 ## Reliable External 5-Minute Cron (No GitHub Queue Lag)
 

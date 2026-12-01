@@ -208,10 +208,96 @@ def _parse_firstcry_product(raw: dict[str, Any]) -> Product | None:
     )
 
 
-def fetch_firstcry_products(pincode: str = "0") -> dict[str, Product]:
+def _filter_firstcry_deliverable(
+    session: requests.Session,
+    products: dict[str, Product],
+    pincode: str,
+) -> dict[str, Product]:
+    """Drop in-stock FirstCry products that are not serviceable at `pincode`."""
+    if not pincode or pincode == "0":
+        return products
+
+    in_stock_ids = [pid for pid, p in products.items() if p.in_stock]
+    if not in_stock_ids:
+        return products
+
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+        "Origin": "https://www.firstcry.com",
+        "Referer": "https://www.firstcry.com/",
+    }
+    undeliverable_ids: set[str] = set()
+    batch_size = config.FIRSTCRY_DELIVERY_BATCH_SIZE
+
+    for idx in range(0, len(in_stock_ids), batch_size):
+        batch = in_stock_ids[idx : idx + batch_size]
+        payload = {
+            "ProductIDs": batch[0],
+            "Pincode": pincode,
+            "ComboId": 0,
+            "CheckTAT": True,
+            "CheckDropShipment": False,
+            "CheckCOD": False,
+            "subCatID": 94,
+            "MRP": 179,
+            "AddressType": "Home",
+            "Discount": 0,
+            "minQty": 1,
+            "CatID": 5,
+            "ftk": "",
+            "groupproducts": ",".join(batch),
+        }
+        try:
+            resp = session.post(
+                config.FIRSTCRY_DELIVERY_URL,
+                json=payload,
+                headers=headers,
+                timeout=config.REQUEST_TIMEOUT_SECONDS,
+            )
+            resp.raise_for_status()
+            result = (resp.json() or {}).get("Result") or {}
+        except Exception as exc:
+            logger.warning(
+                "[FirstCry] delivery check failed for batch %d (%s); keeping batch items.",
+                idx // batch_size + 1,
+                exc,
+            )
+            continue
+
+        serviceability = result.get("groupserviceability") or {}
+        for pid in batch:
+            if pid in serviceability:
+                try:
+                    is_ok = int(serviceability[pid] or 0) > 0
+                except (TypeError, ValueError):
+                    is_ok = False
+                if not is_ok:
+                    undeliverable_ids.add(pid)
+            elif pid == batch[0] and "IsServicable" in result:
+                try:
+                    is_ok = int(result.get("IsServicable") or 0) > 0
+                except (TypeError, ValueError):
+                    is_ok = False
+                if not is_ok:
+                    undeliverable_ids.add(pid)
+
+    if undeliverable_ids:
+        logger.info(
+            "[FirstCry] excluded %d in-stock item(s) undeliverable to %s.",
+            len(undeliverable_ids),
+            pincode,
+        )
+        for pid in sorted(undeliverable_ids):
+            logger.debug("[FirstCry] undeliverable to %s: %s (%s)", pincode, pid, products[pid].title)
+
+    return {pid: p for pid, p in products.items() if pid not in undeliverable_ids}
+
+
+def fetch_firstcry_products(pincode: str = config.DEFAULT_PINCODE) -> dict[str, Product]:
     """Fetch all Hot Wheels listings across configured FirstCry targets."""
     normalized_pcode = (pincode or "").strip() or "0"
-    session = _create_http_session(("GET",))
+    session = _create_http_session(("GET", "POST"))
     session.headers.update(
         {
             "Accept": "application/json, text/javascript, */*; q=0.01",
@@ -265,7 +351,7 @@ def fetch_firstcry_products(pincode: str = "0") -> dict[str, Product]:
             page_no += 1
             time.sleep(0.15)
 
-    return products
+    return _filter_firstcry_deliverable(session, products, normalized_pcode)
 
 
 def parse_blinkit_payload(payload: dict[str, Any]) -> tuple[dict[str, Product], str | None]:
@@ -312,17 +398,26 @@ def parse_blinkit_payload(payload: dict[str, Any]) -> tuple[dict[str, Product], 
     return products, next_url
 
 
-def fetch_blinkit_products(lat: str, lon: str) -> dict[str, Product]:
+def fetch_blinkit_products(
+    lat: str,
+    lon: str,
+    proxy: str | None = None,
+) -> dict[str, Product]:
     """Fetch Hot Wheels inventory from Blinkit dark store at (lat, lon)."""
     session = _create_http_session(("POST",))
     session.headers.update(
         {
             "Accept": "application/json, text/plain, */*",
+            "Origin": "https://blinkit.com",
+            "Referer": "https://blinkit.com/",
             "lat": str(lat).strip(),
             "lon": str(lon).strip(),
             "app_client": "consumer_web",
         }
     )
+    if proxy:
+        clean_proxy = proxy.strip()
+        session.proxies.update({"http": clean_proxy, "https": clean_proxy})
 
     products: dict[str, Product] = {}
     url: str | None = config.BLINKIT_SEARCH_URL
@@ -330,6 +425,11 @@ def fetch_blinkit_products(lat: str, lon: str) -> dict[str, Product]:
         if not url:
             break
         resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
+        if resp.status_code == 403 and not proxy:
+            raise RuntimeError(
+                "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
+                "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
+            )
         resp.raise_for_status()
         page_products, next_url = parse_blinkit_payload(resp.json())
         products.update(page_products)
@@ -551,24 +651,28 @@ def fetch_amazon_products() -> dict[str, Product]:
 
 
 def fetch_all_products(
-    pincode: str = "0",
+    pincode: str = config.DEFAULT_PINCODE,
     lat: str = config.DEFAULT_LAT,
     lon: str = config.DEFAULT_LON,
+    stores: tuple[str, ...] | list[str] | None = None,
+    blinkit_proxy: str | None = None,
 ) -> tuple[dict[str, Product], set[str]]:
-    """Fetch listings across all enabled stores, degrading gracefully per store."""
+    """Fetch listings across enabled stores, degrading gracefully per store."""
     all_products: dict[str, Product] = {}
     succeeded_stores: set[str] = set()
 
     store_fetchers = {
         "FirstCry": lambda: fetch_firstcry_products(pincode=pincode),
-        "Blinkit": lambda: fetch_blinkit_products(lat=lat, lon=lon),
+        "Blinkit": lambda: fetch_blinkit_products(lat=lat, lon=lon, proxy=blinkit_proxy),
         "Flipkart": fetch_flipkart_products,
         "Amazon": fetch_amazon_products,
     }
 
-    for store in config.ENABLED_STORES:
+    target_stores = stores if stores is not None else config.ENABLED_STORES
+    for store in target_stores:
         fetcher = store_fetchers.get(store)
         if fetcher is None:
+            logger.warning("Unknown store %r; skipping.", store)
             continue
         try:
             items = fetcher()
