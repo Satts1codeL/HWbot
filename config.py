@@ -273,6 +273,7 @@ CAR_MODEL_KEYWORDS = [
     "eclipse",
     "beetle",
     "scirocco",
+    "toronado",
     "formula 1",
     "formula one",
     "f1",
