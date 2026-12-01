@@ -81,8 +81,6 @@ HARD_EXCLUDE_KEYWORDS = [
     "hopper ball",
     "helicopter",
     "super rigs",
-    "batmobile",
-    "bat boat",
 ]
 
 # Require listings to match a recognized car brand / licensed model / F1 team
@@ -275,6 +273,15 @@ CAR_MODEL_KEYWORDS = [
     "beetle",
     "scirocco",
     "toronado",
+    "bat",
+    "batman",
+    "batmobile",
+    "bat-mobile",
+    "bat boat",
+    "batwing",
+    "batcycle",
+    "batpod",
+    "batcopter",
     "formula 1",
     "formula one",
     "f1",
