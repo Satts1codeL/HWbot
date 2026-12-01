@@ -756,9 +756,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-city-super-fire-station-rescue-playset-with-16-inch-extended-track/24194158/product-detail"
   },
   "24194169": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "899",
-    "price": "809.1",
+    "price": "899",
     "title": "Hot Wheels Ferrari 5 Pack Die-Cast Toy Cars With Free Wheel 1:64 Scale, Set of 5 - Red",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-ferrari-5-pack-die-cast-toy-cars-with-free-wheel-1-64-scale-set-of-5-red/24194169/product-detail"
   },
@@ -1904,7 +1904,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-scudeia-ferrari-hp-red-black/24999461/product-detail"
   },
   "25044731": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Jaguar XJC V12 COUPE Die Cast Free Wheel Toy Car - Green",
@@ -1995,7 +1995,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-porsche-911-gt3-rs-die-cast-model-cyan/25045656/product-detail"
   },
   "25045657": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Corvette C7 Z06 (Hw Night Speed Series) Die Cast Model - White",
@@ -2030,7 +2030,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-punk-rod-die-cast-model-team-wheels-series-200-250-orange-and-white/25045669/product-detail"
   },
   "25045670": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Mini JCW Electric Die cast toy car- Dark Green",
@@ -2058,7 +2058,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-porsche-908-3-gulf-racing-die-cast-car-blue-livery/25045673/product-detail"
   },
   "25045674": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels '68 Dodge Dart Die Cast Car - Dark Blue",
@@ -2161,6 +2161,13 @@
     "price": "179",
     "title": "Hot Wheels Custom Vanster Safari/off road racing van (HW Trophy Case series) #248/250 - Black",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-custom-vanster-safari-off-road-racing-van-hw-trophy-case-series-248-250-black/25053195/product-detail"
+  },
+  "25053196": {
+    "in_stock": false,
+    "mrp": "179",
+    "price": "179",
+    "title": "Hot Wheels Raijin Express Die cast truck White (HW Sketch Mode series) #22/250 , White",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-raijin-express-die-cast-truck-white-hw-sketch-mode-series-22-250--white/25053196/product-detail"
   },
   "25053197": {
     "in_stock": true,
