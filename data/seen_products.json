@@ -2397,6 +2397,14 @@
     "title": "Hot Wheels Monster Truck 1:64 DD 2-PK Assortment, Multicolor",
     "url": "https://www.amazon.in/dp/B07F6ZBW52"
   },
+  "amazon:B08B36QTLH": {
+    "in_stock": true,
+    "mrp": "1999",
+    "price": "1999",
+    "store": "Amazon",
+    "title": "Hot Wheels 1971 Plymouth GTX, Fast & Furious 1:64 Scale Diecast Vehicle, Toys for Kids Age 3 and Up, Toys for Boys",
+    "url": "https://www.amazon.in/dp/B08B36QTLH"
+  },
   "amazon:B08QXTY7GM": {
     "in_stock": true,
     "mrp": "1199",
@@ -2454,9 +2462,9 @@
     "url": "https://www.amazon.in/dp/B0FHKKZ31K"
   },
   "amazon:B0FHKLTSS6": {
-    "in_stock": false,
-    "mrp": "",
-    "price": "",
+    "in_stock": true,
+    "mrp": "1799",
+    "price": "899",
     "store": "Amazon",
     "title": "Hot Wheels Toy Ferrari Cars, Die-Cast 5-Pack in 1:64 Scale, Officially Licensed Set of 5 Ferrari Collectible Vehicles",
     "url": "https://www.amazon.in/dp/B0FHKLTSS6"
@@ -2543,8 +2551,8 @@
   },
   "amazon:B0GYPLTVFX": {
     "in_stock": true,
-    "mrp": "1999",
-    "price": "980",
+    "mrp": "2999",
+    "price": "999",
     "store": "Amazon",
     "title": "Hot Wheels Car 2026 Ferrari Pack of 5 (Dino 206 GT, SF90 Stradale, 365 GTB4 C, Money Gram Haas, 12 Cilindri F40 Competizione) Multi - Color",
     "url": "https://www.amazon.in/dp/B0GYPLTVFX"
@@ -2680,7 +2688,7 @@
   "amazon:B0HKN72Q6L": {
     "in_stock": true,
     "mrp": "999",
-    "price": "309",
+    "price": "328",
     "store": "Amazon",
     "title": "Hot Wheels Maserati Tipo 61 HW Starting Grid 1:64 Scale Die-cast Car Toy Vehicle 123/250 (Black)",
     "url": "https://www.amazon.in/dp/B0HKN72Q6L"
