@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,12 @@ from unittest.mock import MagicMock, patch
 
 import config
 import monitor
-from notifier import AlertEvent, format_telegram_message
+from notifier import (
+    AlertEvent,
+    TelegramNotifier,
+    format_still_in_stock_digests,
+    format_telegram_message,
+)
 import scraper
 
 
@@ -220,6 +226,68 @@ class MonitorStateAndCliTests(unittest.TestCase):
         msg = format_telegram_message(alert)
         self.assertIn("🔥 PRIORITY | ✅ IN STOCK | Blinkit", msg)
         self.assertIn("View on Blinkit", msg)
+
+    def test_digest_formatting_and_chunking(self) -> None:
+        products = [
+            _make_product("1", "Hot Wheels Ferrari F40", stock_qty=4),
+            _make_product("2", "Hot Wheels Batman 5-Pack", stock_qty=2),
+            _make_product("3", "Hot Wheels Porsche 911 GT3", stock_qty=10),
+        ]
+        prio_map = {"1": True, "2": False, "3": True}
+        msgs = format_still_in_stock_digests(products, prio_map, per_message=2)
+        self.assertEqual(len(msgs), 2)
+        self.assertIn("📦 STILL IN STOCK — 3 Car(s) (1/2)", msgs[0])
+        self.assertIn("1. 🔥", msgs[0])
+        self.assertIn("Hot Wheels Ferrari F40", msgs[0])
+        self.assertIn("📦 STILL IN STOCK — 3 Car(s) (2/2)", msgs[1])
+        self.assertIn("3. <a href=", msgs[1])
+
+    def test_digest_due_logic_and_state_file_pairing(self) -> None:
+        self.assertEqual(
+            monitor.resolve_digest_state_file(config.STATE_FILE),
+            config.DIGEST_STATE_FILE,
+        )
+        custom = Path("data/blinkit_seen.json")
+        self.assertEqual(
+            monitor.resolve_digest_state_file(custom),
+            Path("data/blinkit_seen_digest.json"),
+        )
+
+        with TemporaryDirectory() as tmpdir:
+            digest_file = Path(tmpdir) / "digest.json"
+            now = datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc)
+            self.assertTrue(monitor.is_digest_due(digest_file, 30, now=now))
+            self.assertFalse(monitor.is_digest_due(digest_file, 0, now=now))
+
+            monitor.save_digest_timestamp(digest_file, now=now)
+            self.assertFalse(
+                monitor.is_digest_due(digest_file, 30, now=now + timedelta(minutes=15))
+            )
+            self.assertTrue(
+                monitor.is_digest_due(
+                    digest_file, 30, now=now + timedelta(minutes=29, seconds=10)
+                )
+            )
+            self.assertTrue(
+                monitor.is_digest_due(
+                    digest_file, 30, now=now + timedelta(minutes=5), force=True
+                )
+            )
+
+    @patch("notifier.requests.Session.post")
+    def test_send_html_messages_posts_with_preview_disabled(
+        self, mock_post: MagicMock
+    ) -> None:
+        resp = MagicMock()
+        resp.status_code = 200
+        mock_post.return_value = resp
+
+        notifier = TelegramNotifier("tok", "chat")
+        sent = notifier.send_html_messages(["<b>Hi</b>"], disable_web_page_preview=True)
+        self.assertEqual(sent, 1)
+        payload = mock_post.call_args.kwargs["json"]
+        self.assertTrue(payload["disable_web_page_preview"])
+        self.assertEqual(payload["text"], "<b>Hi</b>")
 
 
 if __name__ == "__main__":

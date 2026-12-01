@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -14,7 +15,12 @@ from typing import Any
 from dotenv import load_dotenv
 
 import config
-from notifier import AlertEvent, TelegramNotifier, format_console_preview
+from notifier import (
+    AlertEvent,
+    TelegramNotifier,
+    format_console_preview,
+    format_still_in_stock_digests,
+)
 from scraper import Product, fetch_all_products
 
 logger = logging.getLogger(__name__)
@@ -174,11 +180,90 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Path to JSON state file (defaults to data/seen_products.json).",
     )
     parser.add_argument(
+        "--digest-interval",
+        type=int,
+        default=config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES,
+        help="Minutes between still-in-stock digest summaries (0 disables; default 30).",
+    )
+    parser.add_argument(
+        "--digest-now",
+        action="store_true",
+        help="Force sending the still-in-stock digest on this run.",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging.",
     )
     return parser.parse_args(argv)
+
+
+def resolve_digest_state_file(state_file: Path) -> Path:
+    """Return the digest timestamp file paired with `state_file`."""
+    if state_file.resolve() == config.STATE_FILE.resolve():
+        return config.DIGEST_STATE_FILE
+    return state_file.with_name(f"{state_file.stem}_digest.json")
+
+
+def is_digest_due(
+    digest_state_file: Path,
+    interval_minutes: int,
+    now: datetime | None = None,
+    force: bool = False,
+) -> bool:
+    """Return True if the periodic still-in-stock digest should be sent."""
+    if force:
+        return True
+    if interval_minutes <= 0:
+        return False
+    if not digest_state_file.exists():
+        return True
+    try:
+        data = json.loads(digest_state_file.read_text(encoding="utf-8"))
+        raw_ts = data.get("last_digest_at") if isinstance(data, dict) else None
+        if not isinstance(raw_ts, str) or not raw_ts:
+            return True
+        last_dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        if last_dt.tzinfo is None:
+            last_dt = last_dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return True
+
+    current = now or datetime.now(timezone.utc)
+    elapsed_seconds = (current - last_dt).total_seconds()
+    # Subtract a 60s grace window so 5-minute cron jitter does not slip a 30m slot to 35m.
+    threshold = max(0, interval_minutes * 60 - 60)
+    return elapsed_seconds >= threshold
+
+
+def save_digest_timestamp(digest_state_file: Path, now: datetime | None = None) -> None:
+    """Persist the timestamp of the latest still-in-stock digest."""
+    current = now or datetime.now(timezone.utc)
+    digest_state_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"last_digest_at": current.replace(microsecond=0).isoformat().replace("+00:00", "Z")}
+    digest_state_file.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def filter_passing_in_stock(
+    live_products: dict[str, Product],
+) -> tuple[list[Product], dict[str, bool]]:
+    """Return passing in-stock products and their priority flags."""
+    passing: list[Product] = []
+    priority_map: dict[str, bool] = {}
+    for pid in sorted(live_products.keys()):
+        product = live_products[pid]
+        if not product.in_stock:
+            continue
+        if is_excluded(product.title):
+            continue
+        if config.REQUIRE_CAR_BRAND and not is_allowed_car(product.title):
+            continue
+        passing.append(product)
+        priority_map[pid] = is_priority(product.title)
+    return passing, priority_map
 
 
 _CANONICAL_STORES = {
@@ -323,6 +408,19 @@ def main(argv: list[str] | None = None) -> int:
         priority_count,
     )
 
+    digest_state_file = resolve_digest_state_file(state_file)
+    in_stock_passing, priority_map = filter_passing_in_stock(monitored_products)
+    digest_due = is_digest_due(
+        digest_state_file,
+        args.digest_interval,
+        force=args.digest_now,
+    )
+    digest_messages = (
+        format_still_in_stock_digests(in_stock_passing, priority_map)
+        if digest_due and in_stock_passing
+        else []
+    )
+
     if args.dry_run:
         if not state_exists:
             logger.info(
@@ -341,19 +439,34 @@ def main(argv: list[str] | None = None) -> int:
             for alert in alerts:
                 print(format_console_preview(alert))
                 print("-" * 60)
+        if digest_messages:
+            print(
+                f"\n=== DRY RUN: {len(digest_messages)} Still-In-Stock digest message(s) would be sent ==="
+            )
+            for msg in digest_messages:
+                print(msg)
+                print("-" * 60)
         logger.info("[DRY RUN] State file was NOT modified and no Telegram messages were sent.")
         return 0
 
-    if alerts:
+    if alerts or digest_messages:
         if not bot_token or not chat_id:
             logger.error(
-                "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set to send %d alert(s).",
-                len(alerts),
+                "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set to send Telegram notifications."
             )
             return 1
         notifier = TelegramNotifier(bot_token=bot_token, chat_id=chat_id)
-        sent = notifier.send_alerts(alerts)
-        logger.info("Sent %d Telegram alert(s).", sent)
+        if alerts:
+            sent = notifier.send_alerts(alerts)
+            logger.info("Sent %d Telegram alert(s).", sent)
+        if digest_messages:
+            sent_digests = notifier.send_html_messages(digest_messages, disable_web_page_preview=True)
+            save_digest_timestamp(digest_state_file)
+            logger.info(
+                "Sent %d still-in-stock digest message(s) covering %d car(s).",
+                sent_digests,
+                len(in_stock_passing),
+            )
 
     save_state(state_file, live_products, previous_state, succeeded_stores=succeeded_stores)
     logger.info("Updated state in %s.", state_file)

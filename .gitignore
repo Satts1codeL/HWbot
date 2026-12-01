@@ -38,3 +38,4 @@ __pycache__/
 .venv/
 venv/
 data/blinkit_seen.json
+data/blinkit_seen_digest.json

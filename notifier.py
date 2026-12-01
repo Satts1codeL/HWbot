@@ -102,6 +102,51 @@ def format_console_preview(alert: AlertEvent) -> str:
     )
 
 
+def _format_digest_stock(product: Product) -> str:
+    if product.stock_qty is not None and product.stock_qty > 0:
+        return f"{product.stock_qty} left"
+    return "In Stock"
+
+
+def format_still_in_stock_digests(
+    products: list[Product],
+    priority_map: dict[str, bool],
+    per_message: int = config.DIGEST_ITEMS_PER_MESSAGE,
+) -> list[str]:
+    """Render a 30-minute summary of currently in-stock cars split within Telegram limits."""
+    if not products:
+        return []
+
+    ordered = sorted(
+        products,
+        key=lambda p: (not priority_map.get(p.product_id, False), p.store, p.title),
+    )
+    chunk_size = max(1, per_message)
+    chunks = [ordered[i : i + chunk_size] for i in range(0, len(ordered), chunk_size)]
+    total = len(ordered)
+    total_chunks = len(chunks)
+
+    messages: list[str] = []
+    offset = 0
+    for idx, chunk in enumerate(chunks, start=1):
+        part_suffix = f" ({idx}/{total_chunks})" if total_chunks > 1 else ""
+        lines = [f"<b>📦 STILL IN STOCK — {total} Car(s){part_suffix}</b>", ""]
+        for num, p in enumerate(chunk, start=offset + 1):
+            prio = "🔥 " if priority_map.get(p.product_id, False) else ""
+            safe_title = html.escape(p.title)
+            safe_url = html.escape(p.url)
+            price_text = html.escape(format_price_line(p.price, p.mrp))
+            stock_text = html.escape(_format_digest_stock(p))
+            store_text = html.escape(p.store)
+            lines.append(
+                f'{num}. {prio}<a href="{safe_url}">{safe_title}</a> '
+                f"— {price_text} ({stock_text}) [{store_text}]"
+            )
+        offset += len(chunk)
+        messages.append("\n".join(lines))
+    return messages
+
+
 class TelegramNotifier:
     """Sends alerts to a Telegram chat while respecting rate limits."""
 
@@ -111,13 +156,13 @@ class TelegramNotifier:
         self._endpoint = f"{config.TELEGRAM_API_BASE}{self.bot_token}/sendMessage"
         self._session = requests.Session()
 
-    def send_alert(self, alert: AlertEvent) -> None:
-        """Send one alert message with 429 Retry-After and transient error retries."""
+    def _post_message(self, text: str, disable_web_page_preview: bool = False) -> None:
+        """Post one HTML message with 429 Retry-After and transient error retries."""
         payload = {
             "chat_id": self.chat_id,
-            "text": format_telegram_message(alert),
+            "text": text,
             "parse_mode": "HTML",
-            "disable_web_page_preview": False,
+            "disable_web_page_preview": disable_web_page_preview,
         }
 
         for attempt in range(1, config.TELEGRAM_MAX_RETRIES + 1):
@@ -177,6 +222,10 @@ class TelegramNotifier:
             f"Failed to send Telegram alert after {config.TELEGRAM_MAX_RETRIES} attempts"
         )
 
+    def send_alert(self, alert: AlertEvent) -> None:
+        """Send one alert message with 429 Retry-After and transient error retries."""
+        self._post_message(format_telegram_message(alert), disable_web_page_preview=False)
+
     def send_alerts(self, alerts: list[AlertEvent]) -> int:
         """Send all alerts sequentially with pacing to avoid flood limits."""
         sent = 0
@@ -184,5 +233,19 @@ class TelegramNotifier:
             self.send_alert(alert)
             sent += 1
             if idx < len(alerts) - 1:
+                time.sleep(config.TELEGRAM_INTER_MESSAGE_DELAY_SECONDS)
+        return sent
+
+    def send_html_messages(
+        self,
+        messages: list[str],
+        disable_web_page_preview: bool = True,
+    ) -> int:
+        """Send preformatted HTML messages sequentially with pacing."""
+        sent = 0
+        for idx, msg in enumerate(messages):
+            self._post_message(msg, disable_web_page_preview=disable_web_page_preview)
+            sent += 1
+            if idx < len(messages) - 1:
                 time.sleep(config.TELEGRAM_INTER_MESSAGE_DELAY_SECONDS)
         return sent

@@ -21,9 +21,10 @@ Monitors Hot Wheels listings across **FirstCry India** and **Blinkit** (quick de
    - **Hard Exclude**: Drops titles matching `HARD_EXCLUDE_KEYWORDS` (monster trucks, tracks, playsets, launchers, etc.).
    - **Car-Brand Whitelist (`REQUIRE_CAR_BRAND`)**: Drops fantasy castings and non-car toys that do not match `ALLOWED_CAR_KEYWORDS` (`CAR_BRAND_KEYWORDS` + `CAR_MODEL_KEYWORDS`).
    - **Priority Tagging**: Tags matches against `PRIORITY_KEYWORDS` (Pantone, Silver Series, F1, Porsche, Nissan, Ferrari, etc.) with `🔥 PRIORITY`.
-3. **State Tracking & First-Run Safety (`data/seen_products.json`)**:
-   - Tracks `title`, `price`, `mrp`, `url`, and `in_stock` keyed by FirstCry Product ID (`PInfId`).
+3. **State Tracking & 30-Minute Still-In-Stock Digest (`data/seen_products.json`, `data/digest_state.json`)**:
+   - Tracks `title`, `price`, `mrp`, `url`, and `in_stock` keyed by product ID.
    - Automatically seeds on the first run (when `data/seen_products.json` does not exist) without sending Telegram spam.
+   - Every 30 minutes (`--digest-interval 30`, or `--digest-now` to trigger immediately), sends a concise summary of all currently in-stock car-brand/media listings so active stock isn't forgotten.
 4. **Telegram Delivery (`notifier.py`)**: Formats HTML alerts with tag, title, price/MRP, stock status, and direct product URL, with pacing and automatic `429 Retry-After` handling.
 
 ## Local Setup
