@@ -1134,9 +1134,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-66-buick-riviera-die-cast-toy-car-copper-brown/24473713/product-detail"
   },
   "24473723": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
-    "price": "164.68",
+    "price": "179",
     "title": "Hot Wheels X-Cceleron Die-Cast Toy Car - Grey",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-x-cceleron-die-cast-toy-car-grey/24473723/product-detail"
   },
@@ -1988,7 +1988,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-aston-martin-aramco-formula-one-team-green-black/24999404/product-detail"
   },
   "24999461": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "799",
     "price": "799",
     "title": "Hot Wheels Premium Scudeia Ferrari HP -Red /Black",
@@ -2959,7 +2959,7 @@
   "flipkart:VPAHP3XE2NTFFGBR": {
     "in_stock": true,
     "mrp": "1999",
-    "price": "1892",
+    "price": "1967",
     "store": "Flipkart",
     "title": "HOT WHEELS Formula 1 Toy Cars, Set of 10 1:64 Scale Die-Cast Race cars",
     "url": "https://www.flipkart.com/hot-wheels-formula-1-toy-cars-set-10-1-64-scale-die-cast-race-cars/p/itm43dcc19f1383b?pid=VPAHP3XE2NTFFGBR"
@@ -3151,7 +3151,7 @@
   "flipkart:VPAHT8VFFVQEYMZQ": {
     "in_stock": true,
     "mrp": "699",
-    "price": "500",
+    "price": "495",
     "store": "Flipkart",
     "title": "HOT WHEELS HAKO TYPE D",
     "url": "https://www.flipkart.com/hot-wheels-hako-type-d/p/itmd3b2ef5225f84?pid=VPAHT8VFFVQEYMZQ"
