@@ -1498,9 +1498,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-hako-type-d-die-cast-free-wheel-toy-car-black/24761907/product-detail"
   },
   "24761908": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
-    "price": "179",
+    "price": "164.68",
     "title": "Hot Wheels Nissan Skyline 2000 GT-R Die Cast Free Wheel Toy Car - Light Grey",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-nissan-skyline-2000-gt-r-die-cast-free-wheel-toy-car-light-grey/24761908/product-detail"
   },
@@ -1582,9 +1582,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-nissan-skyline-ht-2000gt-x-244-250-toy-car-black/24776061/product-detail"
   },
   "24776064": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
-    "price": "164.68",
+    "price": "179",
     "title": "Hot Wheels 64 Dodge 330 (126/250) Toy Car - Red",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-64-dodge-330-126-250-toy-car-red/24776064/product-detail"
   },
@@ -1638,9 +1638,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-twin-tags-166-250-die-cast-toy-car-red-and-white/24776079/product-detail"
   },
   "24776080": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
-    "price": "179",
+    "price": "164.68",
     "title": "Hot Wheels Die Cast Free Wheel 161/250 70 Ford Escort Toy Car -Grey",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-die-cast-free-wheel-161-250-70-ford-escort-toy-car-grey/24776080/product-detail"
   },
@@ -1685,6 +1685,13 @@
     "price": "159.31",
     "title": "Hot Wheels Duck N Roll Toy Car - PInk",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-duck-n-roll-toy-car-pink/24783698/product-detail"
+  },
+  "24783699": {
+    "in_stock": true,
+    "mrp": "179",
+    "price": "164.68",
+    "title": "Hot Wheels 70 Plymouth Aar Cuda 245/250 Toy Car -Yellow",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-70-plymouth-aar-cuda-245-250-toy-car-yellow/24783699/product-detail"
   },
   "24783758": {
     "in_stock": true,
@@ -1946,14 +1953,14 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-toyota-ae86-sprinter-trueno-die-cast-free-wheel-car-cream/25045641/product-detail"
   },
   "25045642": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels McLaren F1(HW Fan Driven Series) Die cast mode Royal Blue",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-mclaren-f1hw-fan-driven-series-die-cast-mode-royal-blue/25045642/product-detail"
   },
   "25045647": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Mazda RX-7 Die cast Toy car(NightSpeed Series) Bright Yellow",
@@ -2065,7 +2072,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-68-dodge-dart-die-cast-car-dark-blue/25045674/product-detail"
   },
   "25045679": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels '64 Lincoln Continental Die cast model (Best in Class series) #38/250 - Purple",
@@ -2121,7 +2128,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-ferrari-308-gts-die-cast-carferrari-series-33-250-red/25052440/product-detail"
   },
   "25052627": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Pagani Zonda Cinque Die cast car (HW Euro series) #42/250 - Lime Green",
@@ -2191,7 +2198,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-67-pontiac-firebird-400-die-cast-car-cool-classic-series-249-250-metallic-blue/25053199/product-detail"
   },
   "25053200": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels '84 Audi Sport Quattro Die Cast Car (Hw Dirt Series) #2/250 - Dark Green",
