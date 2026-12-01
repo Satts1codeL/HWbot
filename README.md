@@ -6,6 +6,9 @@
 
 
 
+[![Satts1codeL's GitHub activity graph](https://github-readme-activity-graph.vercel.app/graph?username=Satts1codeL&theme=github-compact&hide_border=true)](https://github.com/ashutosh00710/github-readme-activity-graph)
+
+
 Monitors Hot Wheels listings on [FirstCry India](https://www.firstcry.com/hot-wheels/toy-cars,-trains-and-vehicles/5/94/113) (and the broader `0/0/113` Hot Wheels toy catalog) via FirstCry's internal JSON listing endpoint, filters out non-car noise, tags high-interest castings/series, and sends instant Telegram alerts for new listings and restocks.
 
 ## How It Works
