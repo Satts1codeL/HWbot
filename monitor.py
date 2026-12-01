@@ -142,6 +142,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _infer_store_from_state(product_id: str, entry: dict[str, Any]) -> str:
+    store = entry.get("store")
+    if isinstance(store, str) and store:
+        return store
+    if product_id.startswith("blinkit:"):
+        return "Blinkit"
+    if product_id.startswith("flipkart:"):
+        return "Flipkart"
+    if product_id.startswith("amazon:"):
+        return "Amazon"
+    return "FirstCry"
+
+
+def _seeded_stores(previous_state: dict[str, dict[str, Any]]) -> set[str]:
+    return {
+        _infer_store_from_state(pid, entry)
+        for pid, entry in previous_state.items()
+        if isinstance(entry, dict)
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio_utf8()
     args = parse_args(argv)
@@ -153,24 +174,37 @@ def main(argv: list[str] | None = None) -> int:
 
     load_dotenv()
     pincode = os.getenv("FIRSTCRY_PINCODE", "").strip() or "0"
+    lat = os.getenv("LOCATION_LAT", "").strip() or config.DEFAULT_LAT
+    lon = os.getenv("LOCATION_LON", "").strip() or config.DEFAULT_LON
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
     state_exists = config.STATE_FILE.exists()
     previous_state = load_state(config.STATE_FILE)
 
-    logger.info("Fetching FirstCry Hot Wheels listings (pcode=%s)...", pincode)
-    live_products = fetch_all_products(pincode=pincode)
+    logger.info(
+        "Fetching Hot Wheels listings across %s (pcode=%s, lat=%s, lon=%s)...",
+        ", ".join(config.ENABLED_STORES),
+        pincode,
+        lat,
+        lon,
+    )
+    live_products, succeeded_stores = fetch_all_products(
+        pincode=pincode,
+        lat=lat,
+        lon=lon,
+    )
     in_stock_total = sum(1 for p in live_products.values() if p.in_stock)
     logger.info(
-        "Fetched %d total products (%d in stock, %d out of stock).",
+        "Fetched %d total products across %d store(s) (%d in stock, %d out of stock).",
         len(live_products),
+        len(succeeded_stores),
         in_stock_total,
         len(live_products) - in_stock_total,
     )
 
     if not live_products:
-        logger.warning("No products returned from FirstCry; skipping state update.")
+        logger.warning("No products returned from any store; skipping state update.")
         return 1
 
     # Explicit --seed or automatic first-run seeding (for real runs)
@@ -193,7 +227,21 @@ def main(argv: list[str] | None = None) -> int:
             logger.info("Seeded %d products into %s without sending alerts.", len(live_products), config.STATE_FILE)
         return 0
 
-    alerts, passed_count, excluded_count = evaluate_alerts(live_products, previous_state)
+    known_stores = _seeded_stores(previous_state)
+    new_stores = sorted(s for s in succeeded_stores if s not in known_stores)
+
+    if new_stores and not args.dry_run:
+        logger.info(
+            "First run for store(s) %s; seeding their listings silently without Telegram spam.",
+            ", ".join(new_stores),
+        )
+        monitored_products = {
+            pid: p for pid, p in live_products.items() if p.store in known_stores
+        }
+    else:
+        monitored_products = live_products
+
+    alerts, passed_count, excluded_count = evaluate_alerts(monitored_products, previous_state)
     priority_count = sum(1 for a in alerts if a.priority)
     logger.info(
         "Filter summary: %d passed (%d excluded). Alerts triggered: %d (%d priority).",
@@ -208,6 +256,11 @@ def main(argv: list[str] | None = None) -> int:
             logger.info(
                 "[DRY RUN] No existing %s; previewing alerts against an empty baseline.",
                 config.STATE_FILE,
+            )
+        elif new_stores:
+            logger.info(
+                "[DRY RUN] Unseeded store(s) %s would auto-seed silently on first real run.",
+                ", ".join(new_stores),
             )
         if not alerts:
             print("No new listings or restocks detected.")

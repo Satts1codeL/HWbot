@@ -2,12 +2,33 @@
 
 from pathlib import Path
 
+# Store integration settings
+ENABLED_STORES = ("FirstCry", "Blinkit", "Flipkart", "Amazon")
+
+# Default GPS coordinates near pincode 700152 (Panchpota / Dhalua, Kolkata)
+DEFAULT_PINCODE = "700152"
+DEFAULT_LAT = "22.4676"
+DEFAULT_LON = "88.4260"
+
 # FirstCry internal JSON listing endpoint discovered during live recon
 FIRSTCRY_API_URL = (
     "https://www.firstcry.com/svcs/ProductFilter.svc/GetSubcategoryWisePagingProducts"
 )
 FIRSTCRY_REFERER = (
     "https://www.firstcry.com/hot-wheels/toy-cars,-trains-and-vehicles/5/94/113"
+)
+
+# Blinkit, Flipkart, and Amazon endpoints
+BLINKIT_SEARCH_URL = (
+    "https://blinkit.com/v1/layout/search?q=hot+wheels&search_type=type_to_search"
+)
+BLINKIT_MAX_PAGES = 3
+FLIPKART_SEARCH_URLS = (
+    "https://www.flipkart.com/search?q=hot+wheels&sort=recency_desc",
+    "https://www.flipkart.com/search?q=hot+wheels",
+)
+AMAZON_SEARCH_URLS = (
+    "https://www.amazon.in/s?k=hot+wheels",
 )
 
 # Listing targets: (CatId, SubCatId, BrandId, Label)
@@ -41,6 +62,7 @@ HARD_EXCLUDE_KEYWORDS = [
     "skate",
     "mario kart",
     "color shifters",
+    "color-shifters",
     "remote control",
     "rc",
     "pull back",

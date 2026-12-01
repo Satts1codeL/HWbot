@@ -31,14 +31,19 @@ class AlertEvent:
             "OUT_OF_STOCK": "🔴 OUT OF STOCK",
         }
         base_tag = tag_map.get(self.event_type, self.event_type)
+        parts = []
         if self.priority:
-            return f"🔥 PRIORITY | {base_tag}"
-        return base_tag
+            parts.append("🔥 PRIORITY")
+        parts.append(base_tag)
+        parts.append(self.product.store)
+        return " | ".join(parts)
 
 
-def format_stock_level(stock_qty: int) -> str:
+def format_stock_level(in_stock: bool, stock_qty: int | None) -> str:
     """Format remaining stock quantity and stock level label."""
-    if stock_qty <= 0:
+    if stock_qty is None:
+        return "🟢 In Stock" if in_stock else "🔴 Out of Stock"
+    if not in_stock or stock_qty <= 0:
         return "🔴 Out of Stock (0 left)"
     if stock_qty <= 5:
         return f"🟡 Low Stock ({stock_qty} left)"
@@ -75,13 +80,13 @@ def format_telegram_message(alert: AlertEvent) -> str:
     safe_title = html.escape(p.title)
     safe_url = html.escape(p.url)
     price_text = format_price_line(p.price, p.mrp)
-    stock_text = format_stock_level(p.stock_qty)
+    stock_text = format_stock_level(p.in_stock, p.stock_qty)
     return (
         f"<b>{html.escape(alert.tag)}</b>\n"
         f"{safe_title}\n"
         f"💰 Price: {html.escape(price_text)}\n"
         f"📦 Stock: {html.escape(stock_text)}\n"
-        f'🔗 <a href="{safe_url}">View on FirstCry</a>'
+        f'🔗 <a href="{safe_url}">View on {html.escape(p.store)}</a>'
     )
 
 
@@ -89,7 +94,7 @@ def format_console_preview(alert: AlertEvent) -> str:
     """Render an AlertEvent as plain text for --dry-run output."""
     p = alert.product
     price_text = format_price_line(p.price, p.mrp)
-    stock_text = format_stock_level(p.stock_qty)
+    stock_text = format_stock_level(p.in_stock, p.stock_qty)
     return (
         f"[{alert.tag}] {p.title}\n"
         f"  ID: {p.product_id} | Price: {price_text} | Stock: {stock_text}\n"

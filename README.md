@@ -9,11 +9,16 @@
 [![Satts1codeL's GitHub activity graph](https://github-readme-activity-graph.vercel.app/graph?username=Satts1codeL&theme=github-compact&hide_border=true)](https://github.com/ashutosh00710/github-readme-activity-graph)
 
 
-Monitors Hot Wheels listings on [FirstCry India](https://www.firstcry.com/hot-wheels/toy-cars,-trains-and-vehicles/5/94/113) (and the broader `0/0/113` Hot Wheels toy catalog) via FirstCry's internal JSON listing endpoint, filters out non-car noise, tags high-interest castings/series, and sends instant Telegram alerts for new listings and restocks.
+Monitors Hot Wheels listings across **FirstCry India**, **Blinkit**, **Flipkart**, and **Amazon India** (`700152` / GPS `22.4676, 88.4260` by default), filters out non-car noise, tags high-interest castings/car brands, and sends instant Telegram alerts for in-stock listings, restocks, and out-of-stock updates.
 
 ## How It Works
 
-1. **Direct JSON API Scraping (`scraper.py`)**: Queries FirstCry's `ProductFilter.svc/GetSubcategoryWisePagingProducts` endpoint (20 items/page, sorted by `NewArrivals`) with pincode support (`pcode` parameter + `globalPincode` cookie).
+1. **Multi-Store Scraping (`scraper.py`)**:
+   - **FirstCry**: Internal `ProductFilter.svc/GetSubcategoryWisePagingProducts` JSON API with pincode filtering (`pcode` + `globalPincode` cookie).
+   - **Blinkit**: `POST /v1/layout/search` JSON API using `LOCATION_LAT` and `LOCATION_LON` dark-store headers.
+   - **Flipkart**: `flipkart.com/search?q=hot+wheels` (`__INITIAL_STATE__` JSON, recency + default sort).
+   - **Amazon India**: `amazon.in/s?k=hot+wheels` search result cards (`date-desc-rank` + default).
+   *(Zepto and Swiggy Instamart currently gate direct HTTP requests behind AWS WAF JavaScript bot challenges and are not included.)*
 2. **Noise Filtering & Priority Tagging (`config.py`, `monitor.py`)**:
    - **Hard Exclude**: Drops titles matching `HARD_EXCLUDE_KEYWORDS` (monster trucks, tracks, playsets, launchers, etc.).
    - **Priority Tagging**: Tags matches against `PRIORITY_KEYWORDS` (Pantone, Silver Series, F1, Porsche, Nissan, Ferrari, etc.) with `🔥 PRIORITY`.
