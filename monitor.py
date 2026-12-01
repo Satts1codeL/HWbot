@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Any
 
@@ -30,16 +31,26 @@ def _configure_stdio_utf8() -> None:
                 pass
 
 
+def _compile_keyword_pattern(keywords: list[str]) -> re.Pattern[str]:
+    """Compile case-insensitive whole-word/phrase matcher for keyword lists."""
+    escaped = sorted((re.escape(k.strip()) for k in keywords if k.strip()), key=len, reverse=True)
+    if not escaped:
+        return re.compile(r"(?!)")
+    return re.compile(r"(?<![a-z0-9])(?:" + "|".join(escaped) + r")(?![a-z0-9])", re.IGNORECASE)
+
+
+_EXCLUDE_PATTERN = _compile_keyword_pattern(config.HARD_EXCLUDE_KEYWORDS)
+_PRIORITY_PATTERN = _compile_keyword_pattern(config.PRIORITY_KEYWORDS)
+
+
 def is_excluded(title: str) -> bool:
     """Return True if the product title matches any hard-exclude keyword."""
-    lowered = title.lower()
-    return any(term.lower() in lowered for term in config.HARD_EXCLUDE_KEYWORDS)
+    return bool(_EXCLUDE_PATTERN.search(title))
 
 
 def is_priority(title: str) -> bool:
-    """Return True if the product title matches any priority keyword."""
-    lowered = title.lower()
-    return any(term.lower() in lowered for term in config.PRIORITY_KEYWORDS)
+    """Return True if the product title matches any priority or car-brand keyword."""
+    return bool(_PRIORITY_PATTERN.search(title))
 
 
 def load_state(state_file: Path) -> dict[str, dict[str, Any]]:
