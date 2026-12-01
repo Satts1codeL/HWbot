@@ -160,6 +160,7 @@ CAR_BRAND_KEYWORDS = [
     "ginetta",
     "noble",
     "brabham",
+    "radford",
     # American
     "ford",
     "chevrolet",
