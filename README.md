@@ -1,7 +1,9 @@
 # FirstCry Hot Wheels Stock & New-Listing Monitor
 
+![Workflow Status](https://github.com/Satts1codeL/HWbot/actions/workflows/monitor.yml/badge.svg)
+![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python&logoColor=white)
+![Telegram](https://img.shields.io/badge/Alerts-Telegram_Bot-26A5E4?logo=telegram&logoColor=white)
 
-https://img.shields.io/badge/:badgeContent
 
 
 Monitors Hot Wheels listings on [FirstCry India](https://www.firstcry.com/hot-wheels/toy-cars,-trains-and-vehicles/5/94/113) (and the broader `0/0/113` Hot Wheels toy catalog) via FirstCry's internal JSON listing endpoint, filters out non-car noise, tags high-interest castings/series, and sends instant Telegram alerts for new listings and restocks.
