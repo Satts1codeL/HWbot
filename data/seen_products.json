@@ -1035,6 +1035,13 @@
     "title": "Hot Wheels Disney Mickey Mouse Die-Cast Toy Car - Red",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-disney-mickey-mouse-die-cast-toy-car-red/24473477/product-detail"
   },
+  "24473478": {
+    "in_stock": true,
+    "mrp": "179",
+    "price": "164.68",
+    "title": "Hot Wheels Donut Drifter Die-Cast Toy Car - Brown",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-donut-drifter-die-cast-toy-car-brown/24473478/product-detail"
+  },
   "24473495": {
     "in_stock": false,
     "mrp": "179",
@@ -1567,6 +1574,13 @@
     "title": "Hot Wheels Long Bloc Die Cast Free Wheel Toy Car - Teal Blue & Black",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-long-bloc-die-cast-free-wheel-toy-car-teal-blue-and-black/24761947/product-detail"
   },
+  "24762155": {
+    "in_stock": true,
+    "mrp": "179",
+    "price": "164.68",
+    "title": "Hot Wheels '88 Mitsubishi Starion Die Cast Free Wheel Toy Car - Black",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-88-mitsubishi-starion-die-cast-free-wheel-toy-car-black/24762155/product-detail"
+  },
   "24762186": {
     "in_stock": true,
     "mrp": "179",
@@ -1897,9 +1911,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-2025-scuderia-ferrari-hp-16-1-64-scale-formula-1-die-cast-model-car/24961454/product-detail"
   },
   "24961455": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "799",
-    "price": "719.1",
+    "price": "799",
     "title": "Hot Wheels Premium F1 Race Team Oracle Red Bull Racing #22 Die cast toy car -Navy Blue",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-f1-race-team-oracle-red-bull-racing-22-die-cast-toy-car-navy-blue/24961455/product-detail"
   },
@@ -1960,7 +1974,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-scudeia-ferrari-hp-red-black/24999461/product-detail"
   },
   "25044731": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Jaguar XJC V12 COUPE Die Cast Free Wheel Toy Car - Green",
@@ -2009,7 +2023,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-mclaren-f1hw-fan-driven-series-die-cast-mode-royal-blue/25045642/product-detail"
   },
   "25045647": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Mazda RX-7 Die cast Toy car(NightSpeed Series) Bright Yellow",
@@ -2086,7 +2100,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-punk-rod-die-cast-model-team-wheels-series-200-250-orange-and-white/25045669/product-detail"
   },
   "25045670": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Mini JCW Electric Die cast toy car- Dark Green",
@@ -2107,7 +2121,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-hi-roller-diecast-car-blue-and-orange/25045672/product-detail"
   },
   "25045673": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Porsche 908-3 Gulf Racing Die Cast Car- Blue Livery",
@@ -2163,7 +2177,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-celero-gt-die-cast-car-hw-hall-of-famers-series-19-250-light-blue/25052046/product-detail"
   },
   "25052396": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels '15 Dodge Challenger SRT Die cast car (Speed Blur Series) #24/250 - White",
