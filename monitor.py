@@ -40,12 +40,18 @@ def _compile_keyword_pattern(keywords: list[str]) -> re.Pattern[str]:
 
 
 _EXCLUDE_PATTERN = _compile_keyword_pattern(config.HARD_EXCLUDE_KEYWORDS)
+_ALLOWED_CAR_PATTERN = _compile_keyword_pattern(config.ALLOWED_CAR_KEYWORDS)
 _PRIORITY_PATTERN = _compile_keyword_pattern(config.PRIORITY_KEYWORDS)
 
 
 def is_excluded(title: str) -> bool:
     """Return True if the product title matches any hard-exclude keyword."""
     return bool(_EXCLUDE_PATTERN.search(title))
+
+
+def is_allowed_car(title: str) -> bool:
+    """Return True if the product title matches a known car brand or licensed model."""
+    return bool(_ALLOWED_CAR_PATTERN.search(title))
 
 
 def is_priority(title: str) -> bool:
@@ -109,6 +115,9 @@ def evaluate_alerts(
     for pid in sorted(live_products.keys()):
         product = live_products[pid]
         if is_excluded(product.title):
+            excluded_count += 1
+            continue
+        if config.REQUIRE_CAR_BRAND and not is_allowed_car(product.title):
             excluded_count += 1
             continue
         passed_count += 1

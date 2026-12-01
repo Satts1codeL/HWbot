@@ -185,6 +185,22 @@ class MonitorStateAndCliTests(unittest.TestCase):
         self.assertFalse(monitor.is_excluded("Hot Wheels Circle Tracker"))
         self.assertTrue(monitor.is_priority("Hot Wheels '85 Honda City Turbo II"))
 
+    def test_car_brand_filter_drops_fantasy_cars(self) -> None:
+        products = {
+            "1": _make_product("1", "Hot Wheels Sandivore Die Cast Toy Car - Blue"),
+            "2": _make_product("2", "HOT WHEELS LET'S RACE Die Cast Toy Cars Pack of 5"),
+            "3": _make_product("3", "Hot Wheels Mini JCW Electric Die Cast Toy Car"),
+            "4": _make_product("4", "Hot Wheels Dino 206 GT (150/250) Die Cast Toy Car"),
+            "5": _make_product("5", "Hot Wheels Mcmurtry Spirling Die Cast Car #25/250"),
+        }
+        alerts, passed, excluded = monitor.evaluate_alerts(products, {})
+        self.assertEqual(passed, 3)
+        self.assertEqual(excluded, 2)
+        self.assertEqual(
+            {a.product.product_id for a in alerts},
+            {"3", "4", "5"},
+        )
+
     def test_telegram_message_format(self) -> None:
         alert = AlertEvent(
             product=_make_product("blinkit:1", "Hot Wheels '85 Honda City", store="Blinkit"),

@@ -19,8 +19,8 @@ Monitors Hot Wheels listings across **FirstCry India** and **Blinkit** (quick de
    *(Standard Flipkart/Amazon catalog monitors are disabled so non-quick-delivery listings are not alerted; Flipkart Minutes `HYPERLOCAL` requires an authenticated location session and Amazon Fresh/Now returns 0 Hot Wheels listings for `700152`. Zepto and Swiggy Instamart gate direct HTTP requests behind AWS WAF JavaScript bot challenges.)*
 2. **Noise Filtering & Priority Tagging (`config.py`, `monitor.py`)**:
    - **Hard Exclude**: Drops titles matching `HARD_EXCLUDE_KEYWORDS` (monster trucks, tracks, playsets, launchers, etc.).
+   - **Car-Brand Whitelist (`REQUIRE_CAR_BRAND`)**: Drops fantasy castings and non-car toys that do not match `ALLOWED_CAR_KEYWORDS` (`CAR_BRAND_KEYWORDS` + `CAR_MODEL_KEYWORDS`).
    - **Priority Tagging**: Tags matches against `PRIORITY_KEYWORDS` (Pantone, Silver Series, F1, Porsche, Nissan, Ferrari, etc.) with `🔥 PRIORITY`.
-   - **Other Passing Listings**: Still alerted as `🆕 NEW LISTING` or `🔄 RESTOCK` so no mainlines are missed.
 3. **State Tracking & First-Run Safety (`data/seen_products.json`)**:
    - Tracks `title`, `price`, `mrp`, `url`, and `in_stock` keyed by FirstCry Product ID (`PInfId`).
    - Automatically seeds on the first run (when `data/seen_products.json` does not exist) without sending Telegram spam.
