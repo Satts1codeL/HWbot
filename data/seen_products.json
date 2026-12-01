@@ -2142,7 +2142,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-hi-roller-diecast-car-blue-and-orange/25045672/product-detail"
   },
   "25045673": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "179",
     "title": "Hot Wheels Porsche 908-3 Gulf Racing Die Cast Car- Blue Livery",
@@ -2671,7 +2671,7 @@
   "amazon:B0HJ3TF87G": {
     "in_stock": true,
     "mrp": "999",
-    "price": "329",
+    "price": "345",
     "store": "Amazon",
     "title": "Hot Wheels 1970 Custom Plymouth Road Runner 7/10 (Brown)",
     "url": "https://www.amazon.in/dp/B0HJ3TF87G"
