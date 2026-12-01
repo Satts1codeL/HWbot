@@ -343,14 +343,14 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-glow-in-dark-free-wheel-die-cast-monster-truck/22789195/product-detail"
   },
   "22790317": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "1030",
     "price": "556.2",
     "title": "Hot Wheel Die Cast Free Wheel Monster Trucks Shark Werak Toy  Pack Of 2 - Green & Pink",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheel-die-cast-free-wheel-monster-trucks-shark-werak-toy-pack-of-2-green-and-pink/22790317/product-detail"
   },
   "22790329": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "1030",
     "price": "556.2",
     "title": "Hot Wheel Die Cast Free Wheel Monster Trucks  HW 5 Alarm Toy Pack Of 2 - White & Red",
@@ -980,7 +980,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-16-cadillac-die-cast-free-wheel-toy-car-grey/24473475/product-detail"
   },
   "24473478": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "164.68",
     "title": "Hot Wheels Donut Drifter Die-Cast Toy Car - Brown",
@@ -1183,7 +1183,7 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-nissan-maxima-drift-car-die-cast-free-wheel-toy-car-black/24503901/product-detail"
   },
   "24503903": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "179",
     "price": "164.68",
     "title": "Hot Wheels Uncertain-T Die Cast Free Wheel Toy Car - Metallic Red",
