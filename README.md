@@ -1,0 +1,65 @@
+# FirstCry Hot Wheels Stock & New-Listing Monitor
+
+Monitors Hot Wheels listings on [FirstCry India](https://www.firstcry.com/hot-wheels/toy-cars,-trains-and-vehicles/5/94/113) (and the broader `0/0/113` Hot Wheels toy catalog) via FirstCry's internal JSON listing endpoint, filters out non-car noise, tags high-interest castings/series, and sends instant Telegram alerts for new listings and restocks.
+
+## How It Works
+
+1. **Direct JSON API Scraping (`scraper.py`)**: Queries FirstCry's `ProductFilter.svc/GetSubcategoryWisePagingProducts` endpoint (20 items/page, sorted by `NewArrivals`) with pincode support (`pcode` parameter + `globalPincode` cookie).
+2. **Noise Filtering & Priority Tagging (`config.py`, `monitor.py`)**:
+   - **Hard Exclude**: Drops titles matching `HARD_EXCLUDE_KEYWORDS` (monster trucks, tracks, playsets, launchers, etc.).
+   - **Priority Tagging**: Tags matches against `PRIORITY_KEYWORDS` (Pantone, Silver Series, F1, Porsche, Nissan, Ferrari, etc.) with `🔥 PRIORITY`.
+   - **Other Passing Listings**: Still alerted as `🆕 NEW LISTING` or `🔄 RESTOCK` so no mainlines are missed.
+3. **State Tracking & First-Run Safety (`data/seen_products.json`)**:
+   - Tracks `title`, `price`, `mrp`, `url`, and `in_stock` keyed by FirstCry Product ID (`PInfId`).
+   - Automatically seeds on the first run (when `data/seen_products.json` does not exist) without sending Telegram spam.
+4. **Telegram Delivery (`notifier.py`)**: Formats HTML alerts with tag, title, price/MRP, stock status, and direct product URL, with pacing and automatic `429 Retry-After` handling.
+
+## Local Setup
+
+1. **Install dependencies** (Python 3.10+):
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+2. **Create `.env`** from `.env.example`:
+   ```bash
+   cp .env.example .env
+   ```
+   Fill in:
+   - `TELEGRAM_BOT_TOKEN`: Bot token from [@BotFather](https://t.me/BotFather)
+   - `TELEGRAM_CHAT_ID`: Your Telegram user/group/channel chat ID
+   - `FIRSTCRY_PINCODE`: 6-digit Indian pincode (or `0` / blank to disable pincode filtering)
+
+3. **Test with `--dry-run`** (no Telegram messages sent, state file untouched):
+   ```bash
+   python monitor.py --dry-run
+   ```
+
+4. **Seed initial baseline** (optional — also happens automatically on first non-dry run):
+   ```bash
+   python monitor.py --seed
+   ```
+
+5. **Run normally**:
+   ```bash
+   python monitor.py
+   ```
+
+## Customizing Filters
+
+Edit [`config.py`](config.py):
+- `HARD_EXCLUDE_KEYWORDS`: Case-insensitive terms to ignore completely.
+- `PRIORITY_KEYWORDS`: Case-insensitive terms that add the `🔥 PRIORITY` tag.
+- `LISTING_TARGETS`: Category/subcategory/brand targets to scan.
+
+## GitHub Actions Automation
+
+The workflow at [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml) runs every 10 minutes (`*/10 * * * *`) and supports manual runs via `workflow_dispatch`.
+
+1. Push this repository to GitHub.
+2. In your GitHub repo, go to **Settings → Secrets and variables → Actions** and add:
+   - `TELEGRAM_BOT_TOKEN`
+   - `TELEGRAM_CHAT_ID`
+   - `FIRSTCRY_PINCODE`
+3. Under **Settings → Actions → General → Workflow permissions**, ensure **Read and write permissions** is enabled (the workflow also declares `permissions: contents: write`) so it can commit updates to `data/seen_products.json`.
+4. Trigger the workflow once manually from the **Actions** tab (or wait for the first cron run) to seed `data/seen_products.json`.

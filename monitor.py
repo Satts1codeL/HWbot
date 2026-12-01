@@ -1,0 +1,216 @@
+"""Main entry point for the FirstCry Hot Wheels stock & new-listing monitor."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+from pathlib import Path
+import sys
+from typing import Any
+
+from dotenv import load_dotenv
+
+import config
+from notifier import AlertEvent, TelegramNotifier, format_console_preview
+from scraper import Product, fetch_all_products
+
+logger = logging.getLogger(__name__)
+
+
+def _configure_stdio_utf8() -> None:
+    """Ensure UTF-8 output on Windows consoles when printing emoji alert tags."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+
+
+def is_excluded(title: str) -> bool:
+    """Return True if the product title matches any hard-exclude keyword."""
+    lowered = title.lower()
+    return any(term.lower() in lowered for term in config.HARD_EXCLUDE_KEYWORDS)
+
+
+def is_priority(title: str) -> bool:
+    """Return True if the product title matches any priority keyword."""
+    lowered = title.lower()
+    return any(term.lower() in lowered for term in config.PRIORITY_KEYWORDS)
+
+
+def load_state(state_file: Path) -> dict[str, dict[str, Any]]:
+    """Load seen products state from JSON, returning {} if absent."""
+    if not state_file.exists():
+        return {}
+    with state_file.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"State file {state_file} must contain a JSON object")
+    return data
+
+
+def save_state(state_file: Path, products: dict[str, Product], previous_state: dict[str, dict[str, Any]]) -> None:
+    """Persist product state deterministically so git diffs stay clean."""
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    merged: dict[str, dict[str, Any]] = dict(previous_state)
+    for pid, product in products.items():
+        merged[pid] = product.to_state_dict()
+
+    with state_file.open("w", encoding="utf-8") as fh:
+        json.dump(merged, fh, indent=2, ensure_ascii=False, sort_keys=True)
+        fh.write("\n")
+
+
+def evaluate_alerts(
+    live_products: dict[str, Product],
+    previous_state: dict[str, dict[str, Any]],
+) -> tuple[list[AlertEvent], int, int]:
+    """Compare live products against previous state and build AlertEvents."""
+    alerts: list[AlertEvent] = []
+    excluded_count = 0
+    passed_count = 0
+
+    for pid in sorted(live_products.keys()):
+        product = live_products[pid]
+        if is_excluded(product.title):
+            excluded_count += 1
+            continue
+        passed_count += 1
+
+        priority = is_priority(product.title)
+        prev = previous_state.get(pid)
+        if prev is None:
+            alerts.append(
+                AlertEvent(product=product, event_type="NEW", priority=priority)
+            )
+        elif not bool(prev.get("in_stock", False)) and product.in_stock:
+            alerts.append(
+                AlertEvent(product=product, event_type="RESTOCK", priority=priority)
+            )
+
+    # Deliver priority alerts first so high-interest drops appear at the top.
+    alerts.sort(key=lambda a: (not a.priority, a.event_type != "NEW", a.product.title))
+    return alerts, passed_count, excluded_count
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Monitor Hot Wheels stock & new listings on FirstCry India."
+    )
+    parser.add_argument(
+        "--seed",
+        action="store_true",
+        help="Record all current listings to state file without sending Telegram alerts.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print alerts that would be sent without messaging Telegram or saving state.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Enable debug logging.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_stdio_utf8()
+    args = parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
+
+    load_dotenv()
+    pincode = os.getenv("FIRSTCRY_PINCODE", "").strip() or "0"
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+
+    state_exists = config.STATE_FILE.exists()
+    previous_state = load_state(config.STATE_FILE)
+
+    logger.info("Fetching FirstCry Hot Wheels listings (pcode=%s)...", pincode)
+    live_products = fetch_all_products(pincode=pincode)
+    in_stock_total = sum(1 for p in live_products.values() if p.in_stock)
+    logger.info(
+        "Fetched %d total products (%d in stock, %d out of stock).",
+        len(live_products),
+        in_stock_total,
+        len(live_products) - in_stock_total,
+    )
+
+    if not live_products:
+        logger.warning("No products returned from FirstCry; skipping state update.")
+        return 1
+
+    # Explicit --seed or automatic first-run seeding (for real runs)
+    if args.seed or (not state_exists and not args.dry_run):
+        reason = "--seed flag" if args.seed else "first run (state file missing)"
+        alerts, passed_count, excluded_count = evaluate_alerts(live_products, {})
+        priority_count = sum(1 for a in alerts if a.priority)
+        logger.info(
+            "Seeding mode (%s): %d passed filters (%d priority), %d excluded.",
+            reason,
+            passed_count,
+            priority_count,
+            excluded_count,
+        )
+        if args.dry_run:
+            logger.info("[DRY RUN] Would seed %d products to %s.", len(live_products), config.STATE_FILE)
+        else:
+            base_state = {} if args.seed else previous_state
+            save_state(config.STATE_FILE, live_products, base_state)
+            logger.info("Seeded %d products into %s without sending alerts.", len(live_products), config.STATE_FILE)
+        return 0
+
+    alerts, passed_count, excluded_count = evaluate_alerts(live_products, previous_state)
+    priority_count = sum(1 for a in alerts if a.priority)
+    logger.info(
+        "Filter summary: %d passed (%d excluded). Alerts triggered: %d (%d priority).",
+        passed_count,
+        excluded_count,
+        len(alerts),
+        priority_count,
+    )
+
+    if args.dry_run:
+        if not state_exists:
+            logger.info(
+                "[DRY RUN] No existing %s; previewing alerts against an empty baseline.",
+                config.STATE_FILE,
+            )
+        if not alerts:
+            print("No new listings or restocks detected.")
+        else:
+            print(f"\n=== DRY RUN: {len(alerts)} Telegram alert(s) would be sent ===")
+            for alert in alerts:
+                print(format_console_preview(alert))
+                print("-" * 60)
+        logger.info("[DRY RUN] State file was NOT modified and no Telegram messages were sent.")
+        return 0
+
+    if alerts:
+        if not bot_token or not chat_id:
+            logger.error(
+                "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set to send %d alert(s).",
+                len(alerts),
+            )
+            return 1
+        notifier = TelegramNotifier(bot_token=bot_token, chat_id=chat_id)
+        sent = notifier.send_alerts(alerts)
+        logger.info("Sent %d Telegram alert(s).", sent)
+
+    save_state(config.STATE_FILE, live_products, previous_state)
+    logger.info("Updated state in %s.", config.STATE_FILE)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
