@@ -37,14 +37,14 @@
   "15238726": {
     "in_stock": true,
     "mrp": "699",
-    "price": "629.1",
+    "price": "643.08",
     "title": "Hot Wheels Die Cast Free Wheel X-Blade Bike - Blue",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-die-cast-free-wheel-x-blade-bike-blue/15238726/product-detail"
   },
   "16244226": {
     "in_stock": true,
     "mrp": "1799",
-    "price": "1619.1",
+    "price": "1745.03",
     "title": "Hot Wheels City Race Track with Car (Color May Vary)",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-city-race-track-with-car-color-may-vary/16244226/product-detail"
   },
@@ -163,7 +163,7 @@
   "2224357": {
     "in_stock": true,
     "mrp": "699",
-    "price": "608.13",
+    "price": "643.08",
     "title": "Hot Wheels Die Cast Free Wheel Street Power Bike - Blue",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-die-cast-free-wheel-street-power-bike-blue/2224357/product-detail"
   },
@@ -177,14 +177,14 @@
   "2232875": {
     "in_stock": true,
     "mrp": "699",
-    "price": "629.1",
+    "price": "643.08",
     "title": "Hot Wheels Die Cast Free Wheel Fat Ride Bike - Green & Black",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-die-cast-free-wheel-fat-ride-bike-green-and-black/2232875/product-detail"
   },
   "2235646": {
     "in_stock": true,
     "mrp": "649",
-    "price": "584.1",
+    "price": "597.08",
     "title": "Hot Wheels Die Cast Free Wheel Rolling Thunder Bike - Orange & Black",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-die-cast-free-wheel-rolling-thunder-bike-orange-and-black/2235646/product-detail"
   },
@@ -880,6 +880,13 @@
     "price": "809.1",
     "title": "HOT WHEELS SAFARI MODE TM Die Cast Toy Cars Pack of 5 - Multicolor",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-safari-mode-tm-die-cast-toy-cars-pack-of-5-multicolor/24313540/product-detail"
+  },
+  "24314338": {
+    "in_stock": true,
+    "mrp": "899",
+    "price": "809.1",
+    "title": "Hot Wheels NIGHTBURNERZ Diecast Toy Car Pack of 5 - Multicolor",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-nightburnerz-diecast-toy-car-pack-of-5-multicolor/24314338/product-detail"
   },
   "24314518": {
     "in_stock": true,
@@ -2305,7 +2312,7 @@
   "2701025": {
     "in_stock": true,
     "mrp": "699",
-    "price": "629.1",
+    "price": "643.08",
     "title": "Hot Wheels X-Blade Bike - RED & Black",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-x-blade-bike-red-and-black/2701025/product-detail"
   },
@@ -2933,6 +2940,14 @@
     "title": "HOT WHEELS X-celeron",
     "url": "https://www.flipkart.com/hot-wheels-x-celeron/p/itm6ec60145c67e0?pid=VPAHRRQTZ74A44CW"
   },
+  "flipkart:VPAHRXD32FHGGNTJ": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "465",
+    "store": "Flipkart",
+    "title": "HOT WHEELS 1963 ford galaxie",
+    "url": "https://www.flipkart.com/hot-wheels-1963-ford-galaxie/p/itm71732cf5d9964?pid=VPAHRXD32FHGGNTJ"
+  },
   "flipkart:VPAHS62JDFDEPNZ8": {
     "in_stock": true,
     "mrp": "699",
@@ -2949,6 +2964,14 @@
     "title": "HOT WHEELS EXOTICARS 3/10 MCMURTRY SPEIRING TOY CAR",
     "url": "https://www.flipkart.com/hot-wheels-exoticars-3-10-mcmurtry-speiring-toy-car/p/itm64cd6e3e67d67?pid=VPAHS8FUWUJ7AZMJ"
   },
+  "flipkart:VPAHT8V5H72NGHNM": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS VAIRSTRIKE",
+    "url": "https://www.flipkart.com/hot-wheels-vairstrike/p/itm8e8712fec0f67?pid=VPAHT8V5H72NGHNM"
+  },
   "flipkart:VPAHT8VFFVQEYMZQ": {
     "in_stock": true,
     "mrp": "699",
@@ -2956,6 +2979,14 @@
     "store": "Flipkart",
     "title": "HOT WHEELS HAKO TYPE D",
     "url": "https://www.flipkart.com/hot-wheels-hako-type-d/p/itmd3b2ef5225f84?pid=VPAHT8VFFVQEYMZQ"
+  },
+  "flipkart:VPAHT8VQGZHG7NZY": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "495",
+    "store": "Flipkart",
+    "title": "HOT WHEELS MAILED IT",
+    "url": "https://www.flipkart.com/hot-wheels-mailed/p/itm41cc631979b1f?pid=VPAHT8VQGZHG7NZY"
   },
   "flipkart:VPAHT8WNDYAVJZQ4": {
     "in_stock": true,
@@ -2988,6 +3019,14 @@
     "store": "Flipkart",
     "title": "HOT WHEELS MAD DRIP",
     "url": "https://www.flipkart.com/hot-wheels-mad-drip/p/itmdd47092db7e09?pid=VPAHT8Y72YF7Z6WH"
+  },
+  "flipkart:VPAHT8YDVXCZHZKR": {
+    "in_stock": true,
+    "mrp": "699",
+    "price": "395",
+    "store": "Flipkart",
+    "title": "HOT WHEELS BIRTHDAY BURNER",
+    "url": "https://www.flipkart.com/hot-wheels-birthday-burner/p/itm9af91dc4f109a?pid=VPAHT8YDVXCZHZKR"
   },
   "flipkart:VPAHT974HQPQVHVF": {
     "in_stock": true,
@@ -3032,7 +3071,7 @@
   "flipkart:VPAHTAYKKKREKHHE": {
     "in_stock": true,
     "mrp": "699",
-    "price": "489",
+    "price": "495",
     "store": "Flipkart",
     "title": "HOT WHEELS CUSTOM PERSONNALISE 72 CHEVY LUV",
     "url": "https://www.flipkart.com/hot-wheels-custom-personnalise-72-chevy-luv/p/itm00f4e2ca707df?pid=VPAHTAYKKKREKHHE"
@@ -3084,6 +3123,14 @@
     "store": "Flipkart",
     "title": "HOT WHEELS Batman Arkham Knight Batmobile HW City 2015 First Edition Scale Die-Cast Toy Car",
     "url": "https://www.flipkart.com/hot-wheels-batman-arkham-knight-batmobile-hw-city-2015-first-scale-die-cast-toy-car/p/itmf8b98855c3182?pid=VPAHTGZYRKX3FPGB"
+  },
+  "flipkart:VPAHZ5MUEB32WRV9": {
+    "in_stock": true,
+    "mrp": "1299",
+    "price": "709",
+    "store": "Flipkart",
+    "title": "HOT WHEELS Silver Series Jaded DC Batman collection Diecast 1:64 Car Collectible Model",
+    "url": "https://www.flipkart.com/hot-wheels-silver-series-jaded-dc-batman-collection-diecast-1-64-car-collectible-model/p/itmeae34dcd9dbaa?pid=VPAHZ5MUEB32WRV9"
   },
   "flipkart:VPAHZBZQHKEPE9G8": {
     "in_stock": true,
