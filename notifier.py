@@ -20,15 +20,31 @@ class AlertEvent:
     """Represents a stock or new-listing alert to be sent."""
 
     product: Product
-    event_type: str  # "NEW" or "RESTOCK"
+    event_type: str  # "IN_STOCK", "RESTOCK", or "OUT_OF_STOCK"
     priority: bool
 
     @property
     def tag(self) -> str:
-        base_tag = "🆕 NEW LISTING" if self.event_type == "NEW" else "🔄 RESTOCK"
+        tag_map = {
+            "IN_STOCK": "✅ IN STOCK",
+            "RESTOCK": "🔄 RESTOCK",
+            "OUT_OF_STOCK": "🔴 OUT OF STOCK",
+        }
+        base_tag = tag_map.get(self.event_type, self.event_type)
         if self.priority:
             return f"🔥 PRIORITY | {base_tag}"
         return base_tag
+
+
+def format_stock_level(stock_qty: int) -> str:
+    """Format remaining stock quantity and stock level label."""
+    if stock_qty <= 0:
+        return "🔴 Out of Stock (0 left)"
+    if stock_qty <= 5:
+        return f"🟡 Low Stock ({stock_qty} left)"
+    if stock_qty <= 20:
+        return f"🟢 Medium Stock ({stock_qty} left)"
+    return f"🟢 High Stock ({stock_qty} left)"
 
 
 def _format_rupee(raw_value: str) -> str:
@@ -59,12 +75,12 @@ def format_telegram_message(alert: AlertEvent) -> str:
     safe_title = html.escape(p.title)
     safe_url = html.escape(p.url)
     price_text = format_price_line(p.price, p.mrp)
-    stock_text = "✅ In Stock" if p.in_stock else "⚠️ Out of Stock"
+    stock_text = format_stock_level(p.stock_qty)
     return (
         f"<b>{html.escape(alert.tag)}</b>\n"
         f"{safe_title}\n"
         f"💰 Price: {html.escape(price_text)}\n"
-        f"📦 Status: {stock_text}\n"
+        f"📦 Stock: {html.escape(stock_text)}\n"
         f'🔗 <a href="{safe_url}">View on FirstCry</a>'
     )
 
@@ -73,10 +89,10 @@ def format_console_preview(alert: AlertEvent) -> str:
     """Render an AlertEvent as plain text for --dry-run output."""
     p = alert.product
     price_text = format_price_line(p.price, p.mrp)
-    stock_text = "In Stock" if p.in_stock else "Out of Stock"
+    stock_text = format_stock_level(p.stock_qty)
     return (
         f"[{alert.tag}] {p.title}\n"
-        f"  ID: {p.product_id} | Price: {price_text} | Status: {stock_text}\n"
+        f"  ID: {p.product_id} | Price: {price_text} | Stock: {stock_text}\n"
         f"  URL: {p.url}"
     )
 

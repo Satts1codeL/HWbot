@@ -76,6 +76,9 @@ def save_state(state_file: Path, products: dict[str, Product], previous_state: d
         fh.write("\n")
 
 
+_EVENT_ORDER = {"IN_STOCK": 0, "RESTOCK": 1, "OUT_OF_STOCK": 2}
+
+
 def evaluate_alerts(
     live_products: dict[str, Product],
     previous_state: dict[str, dict[str, Any]],
@@ -95,16 +98,25 @@ def evaluate_alerts(
         priority = is_priority(product.title)
         prev = previous_state.get(pid)
         if prev is None:
+            event_type = "IN_STOCK" if product.in_stock else "OUT_OF_STOCK"
             alerts.append(
-                AlertEvent(product=product, event_type="NEW", priority=priority)
+                AlertEvent(product=product, event_type=event_type, priority=priority)
             )
-        elif not bool(prev.get("in_stock", False)) and product.in_stock:
-            alerts.append(
-                AlertEvent(product=product, event_type="RESTOCK", priority=priority)
-            )
+        else:
+            was_in_stock = bool(prev.get("in_stock", False))
+            if not was_in_stock and product.in_stock:
+                alerts.append(
+                    AlertEvent(product=product, event_type="RESTOCK", priority=priority)
+                )
+            elif was_in_stock and not product.in_stock:
+                alerts.append(
+                    AlertEvent(product=product, event_type="OUT_OF_STOCK", priority=priority)
+                )
 
-    # Deliver priority alerts first so high-interest drops appear at the top.
-    alerts.sort(key=lambda a: (not a.priority, a.event_type != "NEW", a.product.title))
+    # Deliver priority alerts first, then in-stock/restock before out-of-stock.
+    alerts.sort(
+        key=lambda a: (not a.priority, _EVENT_ORDER.get(a.event_type, 9), a.product.title)
+    )
     return alerts, passed_count, excluded_count
 
 

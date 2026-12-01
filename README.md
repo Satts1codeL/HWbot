@@ -54,7 +54,7 @@ Edit [`config.py`](config.py):
 
 ## GitHub Actions Automation
 
-The workflow at [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml) runs every 10 minutes (`*/10 * * * *`) and supports manual runs via `workflow_dispatch`.
+The workflow at [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml) runs every 5 minutes (`*/5 * * * *`) and supports manual runs via `workflow_dispatch`.
 
 1. Push this repository to GitHub.
 2. In your GitHub repo, go to **Settings → Secrets and variables → Actions** and add:
