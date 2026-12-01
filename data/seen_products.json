@@ -224,9 +224,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-bwt-alpine-formula-one-team-f1-team-car-multicolor/22591626/product-detail"
   },
   "22592486": {
-    "in_stock": true,
+    "in_stock": false,
     "mrp": "799",
-    "price": "719.1",
+    "price": "799",
     "title": "Hot Wheels Premium Oracle Red Bull Racing Formula 1 Team Die-Cast Car - Multicolor",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-premium-oracle-red-bull-racing-formula-1-team-die-cast-car-multicolor/22592486/product-detail"
   },
@@ -440,6 +440,13 @@
     "title": "Hot Wheels Die Cast Monster Trucks 3/11 Jeep FC - Yellow, Black & Purple",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-die-cast-monster-trucks-3-11-jeep-fc-yellow-black-and-purple/23033249/product-detail"
   },
+  "23074611": {
+    "in_stock": true,
+    "mrp": "179",
+    "price": "164.68",
+    "title": "Hot Wheels Tooned Purple Passion (148/250) Die Cast Free Wheel Toy Car - Purple",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-tooned-purple-passion-148-250-die-cast-free-wheel-toy-car-purple/23074611/product-detail"
+  },
   "23074617": {
     "in_stock": false,
     "mrp": "179",
@@ -453,6 +460,13 @@
     "price": "164.68",
     "title": "Hot Wheels Free Wheel Die Cast High-Tail Chaser (47/250) Toy Car - Grey/T. Blue",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-free-wheel-die-cast-high-tail-chaser-47-250-toy-car-grey-t-blue/23074619/product-detail"
+  },
+  "23074883": {
+    "in_stock": true,
+    "mrp": "167",
+    "price": "153.64",
+    "title": "Hot Wheels Free Wheel Die Cast Tooned Volswagen golf MK1 (172/250) Toy Car - White/Red",
+    "url": "https://www.firstcry.com/hot-wheels/hot-wheels-free-wheel-die-cast-tooned-volswagen-golf-mk1-172-250-toy-car-white-red/23074883/product-detail"
   },
   "23074886": {
     "in_stock": false,
@@ -1232,9 +1246,9 @@
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-cupra-e-racer-die-cast-toy-car-37-250-blue/24476804/product-detail"
   },
   "24476887": {
-    "in_stock": false,
+    "in_stock": true,
     "mrp": "179",
-    "price": "179",
+    "price": "164.68",
     "title": "Hot Wheels 23 Ram 1500 HW Dirt Series die cast toy vehicle - Purple",
     "url": "https://www.firstcry.com/hot-wheels/hot-wheels-23-ram-1500-hw-dirt-series-die-cast-toy-vehicle-purple/24476887/product-detail"
   },
@@ -2922,7 +2936,7 @@
   "flipkart:VPAHP3XE2NTFFGBR": {
     "in_stock": true,
     "mrp": "1999",
-    "price": "1892",
+    "price": "1967",
     "store": "Flipkart",
     "title": "HOT WHEELS Formula 1 Toy Cars, Set of 10 1:64 Scale Die-Cast Race cars",
     "url": "https://www.flipkart.com/hot-wheels-formula-1-toy-cars-set-10-1-64-scale-die-cast-race-cars/p/itm43dcc19f1383b?pid=VPAHP3XE2NTFFGBR"
@@ -3258,7 +3272,7 @@
   "flipkart:VPAHTAYKKKREKHHE": {
     "in_stock": true,
     "mrp": "699",
-    "price": "495",
+    "price": "489",
     "store": "Flipkart",
     "title": "HOT WHEELS CUSTOM PERSONNALISE 72 CHEVY LUV",
     "url": "https://www.flipkart.com/hot-wheels-custom-personnalise-72-chevy-luv/p/itm00f4e2ca707df?pid=VPAHTAYKKKREKHHE"
