@@ -72,3 +72,31 @@ The workflow at [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml)
    - `FIRSTCRY_PINCODE`
 3. Under **Settings → Actions → General → Workflow permissions**, ensure **Read and write permissions** is enabled (the workflow also declares `permissions: contents: write`) so it can commit updates to `data/seen_products.json`.
 4. Trigger the workflow once manually from the **Actions** tab (or wait for the first cron run) to seed `data/seen_products.json`.
+
+## Reliable External 5-Minute Cron (No GitHub Queue Lag)
+
+GitHub Actions' built-in `schedule` trigger frequently delays or drops `*/5 * * * *` runs under shared runner load. To guarantee exact 5-minute runs 24/7, trigger `workflow_dispatch` from an external cron:
+
+### Option A: cron-job.org (60-second setup, no code/CLI)
+1. Create a **Fine-grained Personal Access Token** at **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens**:
+   - Repository access: **Only select repositories → `Satts1codeL/HWbot`**
+   - Permissions → Repository permissions → **Actions: Read and write**
+2. Create a free job at [cron-job.org](https://cron-job.org) with:
+   - **URL**: `https://api.github.com/repos/Satts1codeL/HWbot/actions/workflows/monitor.yml/dispatches`
+   - **Schedule**: Every **5 minutes**
+   - **Request Method**: `POST`
+   - **Headers**:
+     - `Accept`: `application/vnd.github+json`
+     - `Authorization`: `Bearer YOUR_GITHUB_PAT`
+     - `Content-Type`: `application/json`
+     - `User-Agent`: `hwbot-cron`
+     - `X-GitHub-Api-Version`: `2022-11-28`
+   - **Request Body**: `{"ref":"master"}`
+
+### Option B: Cloudflare Worker ([`cloudflare-worker/`](cloudflare-worker))
+Deploy the included Worker (`*/5 * * * *` cron trigger):
+```bash
+cd cloudflare-worker
+npx wrangler secret put GITHUB_TOKEN
+npx wrangler deploy
+```
