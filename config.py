@@ -291,9 +291,54 @@ CAR_MODEL_KEYWORDS = [
     "sauber",
 ]
 
+# Movie, TV, and gaming media-related Hot Wheels cars (Fast & Furious, Knight Rider, etc.)
+MEDIA_CAR_KEYWORDS = [
+    "fast & furious",
+    "fast and furious",
+    "k.i.t.t.",
+    "kitt",
+    "knight rider",
+    "ecto-1",
+    "ecto 1",
+    "ghostbusters",
+    "back to the future",
+    "time machine",
+    "james bond",
+    "007",
+    "party wagon",
+    "tmnt",
+    "ninja turtles",
+    "pizza planet",
+    "guinevere",
+    "mystery machine",
+    "scooby-doo",
+    "scooby doo",
+    "bumblebee",
+    "optimus prime",
+    "transformers",
+    "gran turismo",
+    "forza",
+    "need for speed",
+    "initial d",
+    "a-team",
+    "dukes of hazzard",
+    "general lee",
+    "jurassic",
+    "mad max",
+    "cyberpunk",
+    "quadra",
+    "flintstones",
+    "jetsons",
+    "snoopy",
+    "barbie",
+    "screen time",
+    "pop culture",
+]
+
 ALLOWED_CAR_KEYWORDS = [
     *CAR_BRAND_KEYWORDS,
     *CAR_MODEL_KEYWORDS,
+    *MEDIA_CAR_KEYWORDS,
 ]
 
 # Priority series, packs, and iconic model names + all known car brands
