@@ -8,8 +8,8 @@
 
 
 
-
-Monitors Hot Wheels listings across **FirstCry India** and **Blinkit** (quick delivery) for pincode `700152` / GPS `22.4676, 88.4260` by default, filters out non-car noise, tags high-interest castings/car brands, and sends instant Telegram alerts for in-stock listings, restocks, and out-of-stock updates.
+Hello everyone who to whoever have stumbled upon this. This is a just a passion project that I've been planning for a while.
+Monitors Hot Wheels listings across **FirstCry India** and **Blinkit** (quick delivery) for pincode `xxxxxx` / GPS `12.3456, 98.7654` by default, filters out non-car noise, tags high-interest castings/car brands, and sends instant Telegram alerts for in-stock listings, restocks, and out-of-stock updates.
 
 ## How It Works
 
@@ -73,8 +73,8 @@ The workflow at [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml)
 2. In your GitHub repo, go to **Settings → Secrets and variables → Actions** and add:
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_CHAT_ID`
-   - `FIRSTCRY_PINCODE` (defaults to `700152` if omitted)
-   - `LOCATION_LAT` / `LOCATION_LON` (optional; defaults to `22.4676` / `88.4260`)
+   - `FIRSTCRY_PINCODE` (defaults to `xxxx` if omitted)
+   - `LOCATION_LAT` / `LOCATION_LON` (optional; defaults to `xxxxxx` / `xxxxxx`)
    - `BLINKIT_PROXY` (optional; Indian proxy URL if Blinkit's Cloudflare WAF blocks GitHub's US runner IP)
 3. Under **Settings → Actions → General → Workflow permissions**, ensure **Read and write permissions** is enabled (the workflow also declares `permissions: contents: write`) so it can commit updates to `data/seen_products.json`.
 4. Trigger the workflow once manually from the **Actions** tab (or wait for the first cron run) to seed `data/seen_products.json`.
