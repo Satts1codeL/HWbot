@@ -289,6 +289,21 @@ class MonitorStateAndCliTests(unittest.TestCase):
         self.assertTrue(payload["disable_web_page_preview"])
         self.assertEqual(payload["text"], "<b>Hi</b>")
 
+    @patch("monitor.time.sleep")
+    @patch("monitor._run_once")
+    def test_loop_mode_retries_after_error_and_stops_on_interrupt(
+        self, mock_run_once: MagicMock, mock_sleep: MagicMock
+    ) -> None:
+        mock_run_once.side_effect = [RuntimeError("net"), 0]
+        mock_sleep.side_effect = [None, KeyboardInterrupt()]
+
+        rc = monitor.main(["--loop", "60", "--digest-now"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_run_once.call_count, 2)
+        first_call_args = mock_run_once.call_args_list[0].args[0]
+        self.assertFalse(first_call_args.digest_now)
+        mock_sleep.assert_called_with(60)
+
 
 if __name__ == "__main__":
     unittest.main()

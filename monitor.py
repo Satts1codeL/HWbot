@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from typing import Any
 
 from dotenv import load_dotenv
@@ -191,6 +192,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Force sending the still-in-stock digest on this run.",
     )
     parser.add_argument(
+        "--loop",
+        type=int,
+        default=0,
+        help="Repeat monitor continuously every N seconds (e.g. 60 or 120 for Termux/VPS).",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging.",
@@ -311,15 +318,7 @@ def _seeded_stores(previous_state: dict[str, dict[str, Any]]) -> set[str]:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    _configure_stdio_utf8()
-    args = parse_args(argv)
-
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-    )
-
+def _run_once(args: argparse.Namespace) -> int:
     load_dotenv()
     pincode = os.getenv("FIRSTCRY_PINCODE", "").strip() or config.DEFAULT_PINCODE
     lat = os.getenv("LOCATION_LAT", "").strip() or config.DEFAULT_LAT
@@ -471,6 +470,32 @@ def main(argv: list[str] | None = None) -> int:
     save_state(state_file, live_products, previous_state, succeeded_stores=succeeded_stores)
     logger.info("Updated state in %s.", state_file)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_stdio_utf8()
+    args = parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
+
+    if args.loop <= 0 or args.seed or args.dry_run:
+        return _run_once(args)
+
+    logger.info("Starting continuous monitor loop every %d second(s)...", args.loop)
+    try:
+        while True:
+            try:
+                _run_once(args)
+            except Exception as exc:
+                logger.exception("Monitor cycle failed (%s); will retry after sleep.", exc)
+            args.digest_now = False
+            time.sleep(args.loop)
+    except KeyboardInterrupt:
+        logger.info("Monitor loop stopped by user.")
+        return 0
 
 
 if __name__ == "__main__":

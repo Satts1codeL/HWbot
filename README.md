@@ -85,6 +85,12 @@ If GitHub Actions' US runner IP is blocked by Blinkit/Cloudflare and you do not 
 python monitor.py --stores Blinkit --state-file data/blinkit_seen.json
 ```
 
+### Running 24/7 on Android (Termux)
+Run both FirstCry and Blinkit directly from your phone's Indian IP every 60 seconds:
+```bash
+python monitor.py --loop 60
+```
+
 ## Reliable External 5-Minute Cron (No GitHub Queue Lag)
 
 GitHub Actions' built-in `schedule` trigger frequently delays or drops `*/5 * * * *` runs under shared runner load. To guarantee exact 5-minute runs 24/7, trigger `workflow_dispatch` from an external cron:
