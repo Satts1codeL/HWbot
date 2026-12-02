@@ -6,7 +6,7 @@
 
 
 
-[![Satts1codeL's GitHub activity graph](https://github-readme-activity-graph.vercel.app/graph?username=Satts1codeL&theme=github-compact&hide_border=true)](https://github.com/ashutosh00710/github-readme-activity-graph)
+
 
 
 Monitors Hot Wheels listings across **FirstCry India** and **Blinkit** (quick delivery) for pincode `700152` / GPS `22.4676, 88.4260` by default, filters out non-car noise, tags high-interest castings/car brands, and sends instant Telegram alerts for in-stock listings, restocks, and out-of-stock updates.
