@@ -28,7 +28,13 @@ FIRSTCRY_REFERER = (
 BLINKIT_SEARCH_URL = (
     "https://blinkit.com/v1/layout/search?q=hot+wheels&search_type=type_to_search"
 )
-BLINKIT_MAX_PAGES = 3
+BLINKIT_SEARCH_QUERIES = (
+    "hot wheels",
+    "hotwheels",
+    "hot wheels car",
+    "hot wheels 5 pack",
+)
+BLINKIT_MAX_PAGES = 2
 FLIPKART_SEARCH_URLS = (
     "https://www.flipkart.com/search?q=hot+wheels&sort=recency_desc",
     "https://www.flipkart.com/search?q=hot+wheels",
@@ -45,6 +51,14 @@ LISTING_TARGETS = [
 
 PAGE_SIZE = 20
 SORT_EXPRESSION = "NewArrivals"
+# FirstCry's NewArrivals sort with OutOfStock="" drops ~25% of products across pages.
+# Querying OutOfStock="0" (in-stock only) + OutOfStock="" sorted by Popularity covers
+# both brand-new arrivals and the full catalog/restocks.
+FIRSTCRY_QUERY_PASSES = (
+    ("NewArrivals", "0", "in-stock NewArrivals"),
+    ("Popularity", "", "full catalog Popularity"),
+)
+FIRSTCRY_PAGE_DELAY_SECONDS = 0.25
 REQUEST_TIMEOUT_SECONDS = 20
 MAX_RETRIES = 3
 
@@ -54,15 +68,24 @@ STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES = 30
 DIGEST_ITEMS_PER_MESSAGE = 15
 
 # Case-insensitive whole-word/phrase blocklist: matching products are ignored.
-# Uses word boundaries in monitor.py so e.g. "track" blocks "Track Set" without
-# blocking "Circle Tracker", and "hot wheels city" avoids blocking "Honda City".
+# Uses word boundaries in monitor.py so e.g. "track set" blocks "Track Set" without
+# blocking "Circle Tracker" or "Track Day", and "hot wheels city" avoids blocking "Honda City".
 HARD_EXCLUDE_KEYWORDS = [
     "monster truck",
     "monster trucks",
     "onster truck",
     "onster trucks",
     "crawler",
-    "track",
+    "track set",
+    "track sets",
+    "track builder",
+    "track creator",
+    "track fleet",
+    "race track",
+    "racetrack",
+    "loop track",
+    "stunt track",
+    "stunt tracks",
     "tracks",
     "playset",
     "playsets",
@@ -87,8 +110,37 @@ HARD_EXCLUDE_KEYWORDS = [
 ]
 
 # Require listings to match a recognized car brand / licensed model / F1 team
-# so fantasy castings and non-car toys are filtered out automatically.
+# (or an allowed assortment / multipack / bypass store) so fantasy single castings
+# and non-car toys are filtered out automatically.
 REQUIRE_CAR_BRAND = True
+
+# Quick-commerce stores with small, often generically titled Hot Wheels catalogs
+# bypass the car-brand requirement (HARD_EXCLUDE_KEYWORDS still apply).
+CAR_BRAND_BYPASS_STORES = ("Blinkit",)
+
+# Assortment and multipack titles (such as Blinkit's generic 1:64 Scale Toy Car or
+# 5-packs) that bypass REQUIRE_CAR_BRAND as long as they don't hit HARD_EXCLUDE_KEYWORDS.
+ASSORTMENT_BYPASS_KEYWORDS = [
+    "1:64 scale toy car",
+    "1:64 scale die-cast",
+    "1:64 scale die cast",
+    "colour & designs may vary",
+    "color & design may vary",
+    "colours & designs may vary",
+    "colors & designs may vary",
+    "color may vary",
+    "colour may vary",
+    "assorted",
+    "pack of 5",
+    "5-pack",
+    "5 pack",
+    "bundle of 5",
+    "set of 5",
+    "pack of 10",
+    "10-pack",
+    "10 pack",
+    "multipack",
+]
 
 # Known automotive brands (every major make/alias) so mainlines are prioritized
 # and recognized uniformly. Matched with word boundaries in monitor.py.
@@ -258,6 +310,22 @@ CAR_MODEL_KEYWORDS = [
     "aventador",
     "huracan",
     "f40",
+    "f50",
+    "enzo",
+    "sf90",
+    "365 gtb4",
+    "308 gts",
+    "499p",
+    "250 gto",
+    "458",
+    "488",
+    "296",
+    "f12",
+    "812",
+    "monza sp",
+    "testarossa",
+    "daytona sp3",
+    "fxx",
     "laferrari",
     "chiron",
     "veyron",

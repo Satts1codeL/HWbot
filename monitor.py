@@ -22,7 +22,7 @@ from notifier import (
     format_console_preview,
     format_still_in_stock_digests,
 )
-from scraper import Product, fetch_all_products
+from scraper import Product, fetch_all_products_with_errors
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,9 @@ def _compile_keyword_pattern(keywords: list[str]) -> re.Pattern[str]:
 
 _EXCLUDE_PATTERN = _compile_keyword_pattern(config.HARD_EXCLUDE_KEYWORDS)
 _ALLOWED_CAR_PATTERN = _compile_keyword_pattern(config.ALLOWED_CAR_KEYWORDS)
+_ASSORTMENT_BYPASS_PATTERN = _compile_keyword_pattern(
+    getattr(config, "ASSORTMENT_BYPASS_KEYWORDS", [])
+)
 _PRIORITY_PATTERN = _compile_keyword_pattern(config.PRIORITY_KEYWORDS)
 
 
@@ -59,6 +62,22 @@ def is_excluded(title: str) -> bool:
 def is_allowed_car(title: str) -> bool:
     """Return True if the product title matches a known car brand or licensed model."""
     return bool(_ALLOWED_CAR_PATTERN.search(title))
+
+
+def is_assortment_or_multipack(title: str) -> bool:
+    """Return True if the title is an allowed assortment or multipack listing."""
+    return bool(_ASSORTMENT_BYPASS_PATTERN.search(title))
+
+
+def passes_product_filters(product: Product) -> bool:
+    """Return True if product passes exclude rules and car-brand/assortment filters."""
+    if is_excluded(product.title):
+        return False
+    if not config.REQUIRE_CAR_BRAND:
+        return True
+    if product.store in getattr(config, "CAR_BRAND_BYPASS_STORES", ()):
+        return True
+    return is_allowed_car(product.title) or is_assortment_or_multipack(product.title)
 
 
 def is_priority(title: str) -> bool:
@@ -121,10 +140,7 @@ def evaluate_alerts(
 
     for pid in sorted(live_products.keys()):
         product = live_products[pid]
-        if is_excluded(product.title):
-            excluded_count += 1
-            continue
-        if config.REQUIRE_CAR_BRAND and not is_allowed_car(product.title):
+        if not passes_product_filters(product):
             excluded_count += 1
             continue
         passed_count += 1
@@ -243,15 +259,52 @@ def is_digest_due(
     return elapsed_seconds >= threshold
 
 
-def save_digest_timestamp(digest_state_file: Path, now: datetime | None = None) -> None:
-    """Persist the timestamp of the latest still-in-stock digest."""
-    current = now or datetime.now(timezone.utc)
+def _load_digest_metadata(digest_state_file: Path) -> dict[str, Any]:
+    """Load digest/store metadata JSON, returning {} if absent or invalid."""
+    if not digest_state_file.exists():
+        return {}
+    try:
+        data = json.loads(digest_state_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_digest_metadata(digest_state_file: Path, payload: dict[str, Any]) -> None:
     digest_state_file.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"last_digest_at": current.replace(microsecond=0).isoformat().replace("+00:00", "Z")}
     digest_state_file.write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+
+
+def save_digest_timestamp(digest_state_file: Path, now: datetime | None = None) -> None:
+    """Persist the timestamp of the latest still-in-stock digest."""
+    current = now or datetime.now(timezone.utc)
+    payload = _load_digest_metadata(digest_state_file)
+    payload["last_digest_at"] = (
+        current.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
+    _save_digest_metadata(digest_state_file, payload)
+
+
+def _load_recorded_seeded_stores(digest_state_file: Path) -> set[str]:
+    data = _load_digest_metadata(digest_state_file)
+    raw = data.get("seeded_stores")
+    if isinstance(raw, list):
+        return {str(s) for s in raw if isinstance(s, str) and s}
+    return set()
+
+
+def _save_recorded_seeded_stores(
+    digest_state_file: Path, seeded_stores: set[str]
+) -> None:
+    payload = _load_digest_metadata(digest_state_file)
+    merged = sorted(set(_load_recorded_seeded_stores(digest_state_file)) | seeded_stores)
+    if payload.get("seeded_stores") == merged:
+        return
+    payload["seeded_stores"] = merged
+    _save_digest_metadata(digest_state_file, payload)
 
 
 def filter_passing_in_stock(
@@ -264,9 +317,7 @@ def filter_passing_in_stock(
         product = live_products[pid]
         if not product.in_stock:
             continue
-        if is_excluded(product.title):
-            continue
-        if config.REQUIRE_CAR_BRAND and not is_allowed_car(product.title):
+        if not passes_product_filters(product):
             continue
         passing.append(product)
         priority_map[pid] = is_priority(product.title)
@@ -318,7 +369,26 @@ def _seeded_stores(previous_state: dict[str, dict[str, Any]]) -> set[str]:
     }
 
 
-def _run_once(args: argparse.Namespace) -> int:
+def _should_silently_seed_new_store(
+    store: str,
+    live_products: dict[str, Product],
+) -> bool:
+    """Only silently seed an unseen store when it has a large initial catalog (>15 items)."""
+    if store in getattr(config, "CAR_BRAND_BYPASS_STORES", ()):
+        return False
+    in_stock_passing = sum(
+        1
+        for p in live_products.values()
+        if p.store == store and p.in_stock and passes_product_filters(p)
+    )
+    return in_stock_passing > 15
+
+
+def _run_once(
+    args: argparse.Namespace,
+    failure_counts: dict[str, int] | None = None,
+    last_failure_alert: dict[str, float] | None = None,
+) -> int:
     load_dotenv()
     pincode = os.getenv("FIRSTCRY_PINCODE", "").strip() or config.DEFAULT_PINCODE
     lat = os.getenv("LOCATION_LAT", "").strip() or config.DEFAULT_LAT
@@ -333,6 +403,7 @@ def _run_once(args: argparse.Namespace) -> int:
 
     target_stores = _resolve_target_stores(args.stores)
     state_file: Path = args.state_file
+    digest_state_file = resolve_digest_state_file(state_file)
     state_exists = state_file.exists()
     previous_state = load_state(state_file)
 
@@ -343,7 +414,7 @@ def _run_once(args: argparse.Namespace) -> int:
         lat,
         lon,
     )
-    live_products, succeeded_stores = fetch_all_products(
+    live_products, succeeded_stores, store_errors = fetch_all_products_with_errors(
         pincode=pincode,
         lat=lat,
         lon=lon,
@@ -358,6 +429,26 @@ def _run_once(args: argparse.Namespace) -> int:
         in_stock_total,
         len(live_products) - in_stock_total,
     )
+
+    if failure_counts is not None and last_failure_alert is not None and not args.dry_run:
+        for store in succeeded_stores:
+            failure_counts[store] = 0
+        now_ts = time.monotonic()
+        warning_lines: list[str] = []
+        for store, err in store_errors.items():
+            failure_counts[store] = failure_counts.get(store, 0) + 1
+            if failure_counts[store] >= 3 and (now_ts - last_failure_alert.get(store, 0.0)) >= 3600:
+                warning_lines.append(
+                    f"⚠️ <b>[{store}]</b> fetch failing ({failure_counts[store]}x): {err}"
+                )
+                last_failure_alert[store] = now_ts
+        if warning_lines and bot_token and chat_id:
+            try:
+                TelegramNotifier(bot_token=bot_token, chat_id=chat_id).send_html_messages(
+                    warning_lines, disable_web_page_preview=True
+                )
+            except Exception as exc:
+                logger.warning("Failed to send store health alert: %s", exc)
 
     if not succeeded_stores:
         logger.warning("All configured store fetches failed; skipping state update.")
@@ -380,11 +471,18 @@ def _run_once(args: argparse.Namespace) -> int:
         else:
             base_state = {} if args.seed else previous_state
             save_state(state_file, live_products, base_state, succeeded_stores=succeeded_stores)
+            _save_recorded_seeded_stores(digest_state_file, succeeded_stores)
             logger.info("Seeded %d products into %s without sending alerts.", len(live_products), state_file)
         return 0
 
-    known_stores = _seeded_stores(previous_state)
-    new_stores = sorted(s for s in succeeded_stores if s not in known_stores)
+    known_stores = _seeded_stores(previous_state) | _load_recorded_seeded_stores(
+        digest_state_file
+    )
+    new_stores = sorted(
+        s
+        for s in succeeded_stores
+        if s not in known_stores and _should_silently_seed_new_store(s, live_products)
+    )
 
     if new_stores and not args.dry_run:
         logger.info(
@@ -392,7 +490,7 @@ def _run_once(args: argparse.Namespace) -> int:
             ", ".join(new_stores),
         )
         monitored_products = {
-            pid: p for pid, p in live_products.items() if p.store in known_stores
+            pid: p for pid, p in live_products.items() if p.store not in new_stores
         }
     else:
         monitored_products = live_products
@@ -407,7 +505,6 @@ def _run_once(args: argparse.Namespace) -> int:
         priority_count,
     )
 
-    digest_state_file = resolve_digest_state_file(state_file)
     in_stock_passing, priority_map = filter_passing_in_stock(monitored_products)
     digest_due = is_digest_due(
         digest_state_file,
@@ -468,6 +565,7 @@ def _run_once(args: argparse.Namespace) -> int:
             )
 
     save_state(state_file, live_products, previous_state, succeeded_stores=succeeded_stores)
+    _save_recorded_seeded_stores(digest_state_file, succeeded_stores)
     logger.info("Updated state in %s.", state_file)
     return 0
 
@@ -485,10 +583,16 @@ def main(argv: list[str] | None = None) -> int:
         return _run_once(args)
 
     logger.info("Starting continuous monitor loop every %d second(s)...", args.loop)
+    failure_counts: dict[str, int] = {}
+    last_failure_alert: dict[str, float] = {}
     try:
         while True:
             try:
-                _run_once(args)
+                _run_once(
+                    args,
+                    failure_counts=failure_counts,
+                    last_failure_alert=last_failure_alert,
+                )
             except Exception as exc:
                 logger.exception("Monitor cycle failed (%s); will retry after sleep.", exc)
             args.digest_now = False

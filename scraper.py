@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from typing import Any
+from urllib.parse import quote_plus
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -60,7 +61,7 @@ class Product:
 
 def _is_hot_wheels_text(text: str) -> bool:
     lowered = text.lower()
-    return "hot wheels" in lowered or "hotwheels" in lowered
+    return "hot wheel" in lowered or "hotwheel" in lowered
 
 
 def _clean_price(raw: Any) -> str:
@@ -294,8 +295,66 @@ def _filter_firstcry_deliverable(
     return {pid: p for pid, p in products.items() if pid not in undeliverable_ids}
 
 
+def _fetch_firstcry_pass(
+    session: requests.Session,
+    normalized_pcode: str,
+    sort_expression: str,
+    out_of_stock: str,
+) -> dict[str, Product]:
+    """Fetch one FirstCry query pass across configured listing targets."""
+    products: dict[str, Product] = {}
+    for cat_id, subcat_id, brand_id, label in config.LISTING_TARGETS:
+        page_no = 1
+        while True:
+            params = _build_firstcry_query_params(
+                page_no=page_no,
+                cat_id=cat_id,
+                subcat_id=subcat_id,
+                brand_id=brand_id,
+                pincode=normalized_pcode,
+            )
+            params["SortExpression"] = sort_expression
+            params["OutOfStock"] = out_of_stock
+            resp = session.get(
+                config.FIRSTCRY_API_URL,
+                params=params,
+                timeout=config.REQUEST_TIMEOUT_SECONDS,
+            )
+            if resp.status_code == 403:
+                raise RuntimeError(
+                    "FirstCry returned 403 Forbidden (rate-limited/WAF; increase loop interval)"
+                )
+            resp.raise_for_status()
+            payload = resp.json()
+            raw_pr = payload.get("ProductResponse")
+            pr = json.loads(raw_pr) if isinstance(raw_pr, str) else (raw_pr or {})
+            items = pr.get("Products") or []
+            if not items:
+                break
+
+            for raw_item in items:
+                parsed = _parse_firstcry_product(raw_item)
+                if parsed is not None:
+                    products[parsed.product_id] = parsed
+
+            logger.debug(
+                "[FirstCry %s | %s oos=%r] page %d -> %d items (unique: %d)",
+                label,
+                sort_expression,
+                out_of_stock,
+                page_no,
+                len(items),
+                len(products),
+            )
+            if len(items) < config.PAGE_SIZE:
+                break
+            page_no += 1
+            time.sleep(config.FIRSTCRY_PAGE_DELAY_SECONDS)
+    return products
+
+
 def fetch_firstcry_products(pincode: str = config.DEFAULT_PINCODE) -> dict[str, Product]:
-    """Fetch all Hot Wheels listings across configured FirstCry targets."""
+    """Fetch all Hot Wheels listings across configured FirstCry targets and passes."""
     normalized_pcode = (pincode or "").strip() or "0"
     session = _create_http_session(("GET", "POST"))
     session.headers.update(
@@ -311,55 +370,62 @@ def fetch_firstcry_products(pincode: str = config.DEFAULT_PINCODE) -> dict[str, 
         )
 
     products: dict[str, Product] = {}
-    for cat_id, subcat_id, brand_id, label in config.LISTING_TARGETS:
-        page_no = 1
-        while True:
-            params = _build_firstcry_query_params(
-                page_no=page_no,
-                cat_id=cat_id,
-                subcat_id=subcat_id,
-                brand_id=brand_id,
-                pincode=normalized_pcode,
-            )
-            resp = session.get(
-                config.FIRSTCRY_API_URL,
-                params=params,
-                timeout=config.REQUEST_TIMEOUT_SECONDS,
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            raw_pr = payload.get("ProductResponse")
-            pr = json.loads(raw_pr) if isinstance(raw_pr, str) else (raw_pr or {})
-            items = pr.get("Products") or []
-            if not items:
-                break
+    passes_succeeded = 0
+    last_exc: Exception | None = None
+    passes = getattr(
+        config,
+        "FIRSTCRY_QUERY_PASSES",
+        ((config.SORT_EXPRESSION, "", "default"),),
+    )
 
-            for raw_item in items:
-                parsed = _parse_firstcry_product(raw_item)
-                if parsed is not None:
-                    products[parsed.product_id] = parsed
-
-            logger.debug(
-                "[FirstCry %s] page %d -> %d items (unique: %d)",
-                label,
-                page_no,
-                len(items),
-                len(products),
+    for idx, (sort_expr, oos_flag, pass_label) in enumerate(passes):
+        if idx > 0:
+            time.sleep(0.4)
+        try:
+            pass_products = _fetch_firstcry_pass(
+                session=session,
+                normalized_pcode=normalized_pcode,
+                sort_expression=sort_expr,
+                out_of_stock=oos_flag,
             )
-            if len(items) < config.PAGE_SIZE:
-                break
-            page_no += 1
-            time.sleep(0.15)
+            passes_succeeded += 1
+            for pid, parsed in pass_products.items():
+                existing = products.get(pid)
+                if existing is None or (parsed.in_stock and not existing.in_stock):
+                    products[pid] = parsed
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("[FirstCry] pass '%s' failed (%s).", pass_label, exc)
+
+    if passes_succeeded == 0 and last_exc is not None:
+        raise last_exc
 
     return _filter_firstcry_deliverable(session, products, normalized_pcode)
+
+
+def _iter_blinkit_snippet_datas(snippets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collect product data dicts from top-level and nested Blinkit snippets."""
+    collected: list[dict[str, Any]] = []
+    for snippet in snippets:
+        if not isinstance(snippet, dict):
+            continue
+        data = snippet.get("data")
+        if isinstance(data, dict):
+            collected.append(data)
+            for nested_key in ("snippets", "items"):
+                nested = data.get(nested_key)
+                if isinstance(nested, list):
+                    collected.extend(_iter_blinkit_snippet_datas(nested))
+        elif "product_id" in snippet or "identity" in snippet:
+            collected.append(snippet)
+    return collected
 
 
 def parse_blinkit_payload(payload: dict[str, Any]) -> tuple[dict[str, Product], str | None]:
     """Extract Hot Wheels products and next pagination URL from Blinkit JSON."""
     products: dict[str, Product] = {}
     resp = payload.get("response") or {}
-    for snippet in resp.get("snippets") or []:
-        data = snippet.get("data") or {}
+    for data in _iter_blinkit_snippet_datas(resp.get("snippets") or []):
         raw_pid = str(data.get("product_id") or (data.get("identity") or {}).get("id") or "").strip()
         if not raw_pid:
             continue
@@ -369,14 +435,20 @@ def parse_blinkit_payload(payload: dict[str, Any]) -> tuple[dict[str, Product], 
         if not title or not _is_hot_wheels_text(f"{brand} {title}"):
             continue
 
-        try:
-            stock_qty = int(data.get("inventory") or 0)
-        except (TypeError, ValueError):
-            stock_qty = 0
+        raw_inv = data.get("inventory")
+        if raw_inv is None or raw_inv == "":
+            stock_qty: int | None = None
+        else:
+            try:
+                stock_qty = int(raw_inv)
+            except (TypeError, ValueError):
+                stock_qty = 0
 
         is_sold_out = bool(data.get("is_sold_out", False))
         prod_state = str(data.get("product_state") or "").lower()
-        in_stock = (not is_sold_out) and stock_qty > 0 and prod_state != "out_of_stock"
+        unavailable_state = prod_state in {"out_of_stock", "coming_soon", "unavailable"}
+        has_stock = True if stock_qty is None else stock_qty > 0
+        in_stock = (not is_sold_out) and (not unavailable_state) and has_stock
 
         price = _clean_price((data.get("normal_price") or {}).get("text"))
         mrp = _clean_price((data.get("mrp") or {}).get("text")) or price
@@ -419,25 +491,37 @@ def fetch_blinkit_products(
         clean_proxy = proxy.strip()
         session.proxies.update({"http": clean_proxy, "https": clean_proxy})
 
+    queries = getattr(config, "BLINKIT_SEARCH_QUERIES", ("hot wheels",))
     products: dict[str, Product] = {}
-    url: str | None = config.BLINKIT_SEARCH_URL
-    for page in range(1, config.BLINKIT_MAX_PAGES + 1):
-        if not url:
-            break
-        resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
-        if resp.status_code == 403 and not proxy:
-            raise RuntimeError(
-                "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
-                "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
-            )
-        resp.raise_for_status()
-        page_products, next_url = parse_blinkit_payload(resp.json())
-        products.update(page_products)
-        logger.debug("[Blinkit] page %d -> %d HW items", page, len(page_products))
-        if not page_products or not next_url:
-            break
-        url = next_url if next_url.startswith("http") else f"https://blinkit.com{next_url}"
-        time.sleep(0.2)
+
+    for q_idx, query in enumerate(queries):
+        if q_idx > 0:
+            time.sleep(0.2)
+        url: str | None = (
+            f"https://blinkit.com/v1/layout/search?q={quote_plus(query)}&search_type=type_to_search"
+            if queries != ("hot wheels",)
+            else config.BLINKIT_SEARCH_URL
+        )
+        for page in range(1, config.BLINKIT_MAX_PAGES + 1):
+            if not url:
+                break
+            resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
+            if resp.status_code == 403 and not proxy:
+                raise RuntimeError(
+                    "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
+                    "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
+                )
+            resp.raise_for_status()
+            page_products, next_url = parse_blinkit_payload(resp.json())
+            for pid, prod in page_products.items():
+                existing = products.get(pid)
+                if existing is None or (prod.in_stock and not existing.in_stock):
+                    products[pid] = prod
+            logger.debug("[Blinkit %r] page %d -> %d HW items", query, page, len(page_products))
+            if not page_products or not next_url:
+                break
+            url = next_url if next_url.startswith("http") else f"https://blinkit.com{next_url}"
+            time.sleep(0.2)
 
     return products
 
@@ -650,16 +734,17 @@ def fetch_amazon_products() -> dict[str, Product]:
     return products
 
 
-def fetch_all_products(
+def fetch_all_products_with_errors(
     pincode: str = config.DEFAULT_PINCODE,
     lat: str = config.DEFAULT_LAT,
     lon: str = config.DEFAULT_LON,
     stores: tuple[str, ...] | list[str] | None = None,
     blinkit_proxy: str | None = None,
-) -> tuple[dict[str, Product], set[str]]:
-    """Fetch listings across enabled stores, degrading gracefully per store."""
+) -> tuple[dict[str, Product], set[str], dict[str, str]]:
+    """Fetch listings across enabled stores, returning products, successes, and errors."""
     all_products: dict[str, Product] = {}
     succeeded_stores: set[str] = set()
+    store_errors: dict[str, str] = {}
 
     store_fetchers = {
         "FirstCry": lambda: fetch_firstcry_products(pincode=pincode),
@@ -687,6 +772,25 @@ def fetch_all_products(
                 len(items) - in_stock,
             )
         except Exception as exc:
+            store_errors[store] = str(exc)
             logger.warning("[%s] fetch failed (%s); skipping this store.", store, exc)
 
+    return all_products, succeeded_stores, store_errors
+
+
+def fetch_all_products(
+    pincode: str = config.DEFAULT_PINCODE,
+    lat: str = config.DEFAULT_LAT,
+    lon: str = config.DEFAULT_LON,
+    stores: tuple[str, ...] | list[str] | None = None,
+    blinkit_proxy: str | None = None,
+) -> tuple[dict[str, Product], set[str]]:
+    """Fetch listings across enabled stores, degrading gracefully per store."""
+    all_products, succeeded_stores, _ = fetch_all_products_with_errors(
+        pincode=pincode,
+        lat=lat,
+        lon=lon,
+        stores=stores,
+        blinkit_proxy=blinkit_proxy,
+    )
     return all_products, succeeded_stores

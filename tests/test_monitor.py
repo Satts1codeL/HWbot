@@ -189,9 +189,10 @@ class MonitorStateAndCliTests(unittest.TestCase):
     def test_exclude_and_priority_filters(self) -> None:
         self.assertTrue(monitor.is_excluded("Hot Wheels Color Shifters Splash Track Set"))
         self.assertFalse(monitor.is_excluded("Hot Wheels Circle Tracker"))
+        self.assertFalse(monitor.is_excluded("Hot Wheels Car Culture Track Day Porsche 964"))
         self.assertTrue(monitor.is_priority("Hot Wheels '85 Honda City Turbo II"))
 
-    def test_car_brand_filter_drops_fantasy_cars(self) -> None:
+    def test_car_brand_filter_drops_fantasy_cars_and_allows_assortments(self) -> None:
         products = {
             "1": _make_product("1", "Hot Wheels Sandivore Die Cast Toy Car - Blue"),
             "2": _make_product("2", "HOT WHEELS LET'S RACE Die Cast Toy Cars Pack of 5"),
@@ -208,14 +209,72 @@ class MonitorStateAndCliTests(unittest.TestCase):
             "13": _make_product("13", "K.I.T.T. Super Pursuit Mode"),
             "14": _make_product("14", "Hot Wheels Party Wagon Die-Cast Toy Car - Yellow"),
             "15": _make_product("15", "Hot Wheels Pizza Planet Truck Toy Car - Grey"),
+            "16": _make_product("16", "Hot Wheels 1:64 Scale Toy Car (Colour & Designs may vary, Multicolour)", store="Blinkit"),
+            "17": _make_product("17", "Hot Wheels SF90 Stradale Die Cast Car"),
+            "18": _make_product("18", "Hot Wheels Color Shifters Splash Track Set Science Lab", store="Blinkit"),
         }
         alerts, passed, excluded = monitor.evaluate_alerts(products, {})
-        self.assertEqual(passed, 11)
+        self.assertEqual(passed, 14)
         self.assertEqual(excluded, 4)
         self.assertEqual(
             {a.product.product_id for a in alerts},
-            {"3", "4", "5", "6", "7", "9", "10", "12", "13", "14", "15"},
+            {"2", "3", "4", "5", "6", "7", "9", "10", "12", "13", "14", "15", "16", "17"},
         )
+
+    def test_blinkit_payload_handles_omitted_inventory_and_coming_soon(self) -> None:
+        payload = {
+            "response": {
+                "snippets": [
+                    {
+                        "data": {
+                            "product_id": "111",
+                            "name": {"text": "Hot Wheels 1:64 Scale Toy Car"},
+                            "brand_name": {"text": "Hot Wheels"},
+                            "is_sold_out": False,
+                            "product_state": "available",
+                            "normal_price": {"text": "₹179"},
+                        }
+                    },
+                    {
+                        "data": {
+                            "product_id": "222",
+                            "name": {"text": "Hot Wheels 5-Pack"},
+                            "brand_name": {"text": "Hot Wheels"},
+                            "inventory": 0,
+                            "is_sold_out": False,
+                            "product_state": "coming_soon",
+                            "normal_price": {"text": "₹899"},
+                        }
+                    },
+                ]
+            }
+        }
+        products, _ = scraper.parse_blinkit_payload(payload)
+        self.assertTrue(products["blinkit:111"].in_stock)
+        self.assertIsNone(products["blinkit:111"].stock_qty)
+        self.assertFalse(products["blinkit:222"].in_stock)
+
+    def test_blinkit_never_silently_swallowed_when_unseeded(self) -> None:
+        live = {
+            "blinkit:444563": _make_product(
+                "blinkit:444563",
+                "Hot Wheels 1:64 Scale Toy Car (Colour & Designs may vary, Multicolour)",
+                store="Blinkit",
+            )
+        }
+        self.assertFalse(monitor._should_silently_seed_new_store("Blinkit", live))
+
+    def test_save_digest_timestamp_preserves_seeded_stores(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            digest_file = Path(tmpdir) / "digest.json"
+            monitor._save_recorded_seeded_stores(digest_file, {"FirstCry", "Blinkit"})
+            now = datetime(2026, 12, 6, 9, 30, tzinfo=timezone.utc)
+            monitor.save_digest_timestamp(digest_file, now=now)
+            self.assertEqual(
+                monitor._load_recorded_seeded_stores(digest_file),
+                {"FirstCry", "Blinkit"},
+            )
+            self.assertFalse(monitor.is_digest_due(digest_file, 30, now=now))
 
     def test_telegram_message_format(self) -> None:
         alert = AlertEvent(
