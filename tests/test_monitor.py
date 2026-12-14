@@ -79,6 +79,35 @@ class FirstCryDeliveryFilterTests(unittest.TestCase):
         filtered = scraper._filter_firstcry_deliverable(session, products, "700152")
         self.assertEqual(filtered, products)
 
+    @patch("scraper._filter_firstcry_deliverable")
+    @patch("scraper._fetch_firstcry_pass")
+    @patch("scraper._create_http_session")
+    def test_fetch_firstcry_products_supplements_with_pcode_zero(
+        self,
+        mock_session_factory: MagicMock,
+        mock_fetch_pass: MagicMock,
+        mock_filter_deliv: MagicMock,
+    ) -> None:
+        session = MagicMock()
+        session.headers = {}
+        mock_session_factory.return_value = session
+        p_700 = _make_product("101", "Hot Wheels 96 Chevrolet Impala SS", in_stock=True)
+        p_0 = _make_product("102", "Hot Wheels Batmobile Purple", in_stock=True)
+        mock_fetch_pass.side_effect = [
+            {"101": p_700},
+            {"101": p_700},
+            {"102": p_0},
+        ]
+        mock_filter_deliv.side_effect = lambda _s, prods, _p: prods
+
+        result = scraper.fetch_firstcry_products("700152")
+        self.assertEqual(set(result.keys()), {"101", "102"})
+        pcodes_queried = [call.kwargs["normalized_pcode"] for call in mock_fetch_pass.call_args_list]
+        self.assertEqual(pcodes_queried, ["700152", "700152", "0"])
+        session.cookies.set.assert_called_once_with(
+            "globalPincode", "700152", domain=".firstcry.com", path="/"
+        )
+
 
 class BlinkitScraperTests(unittest.TestCase):
     def test_parse_blinkit_payload_filters_to_hot_wheels(self) -> None:
@@ -362,6 +391,61 @@ class MonitorStateAndCliTests(unittest.TestCase):
         first_call_args = mock_run_once.call_args_list[0].args[0]
         self.assertFalse(first_call_args.digest_now)
         mock_sleep.assert_called_with(60)
+
+    def test_collector_series_and_firstcry_typo_pass_filters(self) -> None:
+        self.assertTrue(
+            monitor.passes_product_filters(
+                _make_product(
+                    "23973354",
+                    "Hot Wheels Pantone 2304 Custom Personnalise 69 Volkswahen Squareback Die-cast Free Wheel Toy Car - Light ,green",
+                )
+            )
+        )
+        self.assertTrue(
+            monitor.passes_product_filters(
+                _make_product(
+                    "22912945",
+                    "Hot Wheels Premium Legends Tour Vehcile Die Cast Free Wheel Car Pack Of 2  - White",
+                )
+            )
+        )
+        self.assertFalse(
+            monitor.passes_product_filters(
+                _make_product("999", "Hot Wheels Pantone Monster Truck")
+            )
+        )
+
+    @patch("monitor.TelegramNotifier")
+    @patch("monitor.fetch_all_products_with_errors")
+    @patch("monitor.time.monotonic", return_value=120.0)
+    def test_store_failure_alert_fires_when_uptime_under_one_hour(
+        self,
+        _mock_mono: MagicMock,
+        mock_fetch: MagicMock,
+        mock_notifier_cls: MagicMock,
+    ) -> None:
+        with TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+            state_path.write_text("{}", encoding="utf-8")
+            args = monitor.parse_args(["--state-file", str(state_path)])
+            mock_fetch.return_value = ({}, set(), {"Blinkit": "403"})
+            failure_counts: dict[str, int] = {}
+            last_failure_alert: dict[str, float] = {}
+
+            with patch.dict(
+                "os.environ",
+                {"TELEGRAM_BOT_TOKEN": "tok", "TELEGRAM_CHAT_ID": "chat"},
+                clear=False,
+            ):
+                for _ in range(3):
+                    monitor._run_once(
+                        args,
+                        failure_counts=failure_counts,
+                        last_failure_alert=last_failure_alert,
+                    )
+
+            mock_notifier_cls.return_value.send_html_messages.assert_called_once()
+            self.assertEqual(last_failure_alert["Blinkit"], 120.0)
 
 
 if __name__ == "__main__":

@@ -343,6 +343,8 @@ CAR_MODEL_KEYWORDS = [
     "eclipse",
     "beetle",
     "scirocco",
+    "squareback",
+    "volkswahen",  # common FirstCry title typo for Volkswagen
     "toronado",
     "bat",
     "batman",
@@ -404,6 +406,12 @@ MEDIA_CAR_KEYWORDS = [
     "barbie",
     "screen time",
     "pop culture",
+    "pantone",
+    "car culture",
+    "boulevard",
+    "silver series",
+    "vintage club",
+    "legends tour",
 ]
 
 ALLOWED_CAR_KEYWORDS = [

@@ -437,7 +437,10 @@ def _run_once(
         warning_lines: list[str] = []
         for store, err in store_errors.items():
             failure_counts[store] = failure_counts.get(store, 0) + 1
-            if failure_counts[store] >= 3 and (now_ts - last_failure_alert.get(store, 0.0)) >= 3600:
+            if failure_counts[store] >= 3 and (
+                store not in last_failure_alert
+                or (now_ts - last_failure_alert[store]) >= 3600
+            ):
                 warning_lines.append(
                     f"⚠️ <b>[{store}]</b> fetch failing ({failure_counts[store]}x): {err}"
                 )

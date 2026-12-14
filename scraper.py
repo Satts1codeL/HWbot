@@ -364,27 +364,35 @@ def fetch_firstcry_products(pincode: str = config.DEFAULT_PINCODE) -> dict[str, 
             "Referer": config.FIRSTCRY_REFERER,
         }
     )
-    if normalized_pcode != "0":
-        session.cookies.set(
-            "globalPincode", normalized_pcode, domain=".firstcry.com", path="/"
-        )
 
     products: dict[str, Product] = {}
     passes_succeeded = 0
     last_exc: Exception | None = None
-    passes = getattr(
-        config,
-        "FIRSTCRY_QUERY_PASSES",
-        ((config.SORT_EXPRESSION, "", "default"),),
+    passes = list(
+        getattr(
+            config,
+            "FIRSTCRY_QUERY_PASSES",
+            ((config.SORT_EXPRESSION, "", "default"),),
+        )
     )
 
-    for idx, (sort_expr, oos_flag, pass_label) in enumerate(passes):
+    query_runs: list[tuple[str, str, str, str]] = [
+        (sort_expr, oos_flag, pass_label, normalized_pcode)
+        for sort_expr, oos_flag, pass_label in passes
+    ]
+    # FirstCry's listing endpoint with a specific pcode omits some in-stock items
+    # that are still serviceable at that pincode; also scan pcode="0" and let
+    # _filter_firstcry_deliverable verify exact pincode serviceability.
+    if normalized_pcode != "0":
+        query_runs.append(("Popularity", "", "unfiltered catalog Popularity", "0"))
+
+    for idx, (sort_expr, oos_flag, pass_label, pass_pcode) in enumerate(query_runs):
         if idx > 0:
             time.sleep(0.4)
         try:
             pass_products = _fetch_firstcry_pass(
                 session=session,
-                normalized_pcode=normalized_pcode,
+                normalized_pcode=pass_pcode,
                 sort_expression=sort_expr,
                 out_of_stock=oos_flag,
             )
@@ -399,6 +407,11 @@ def fetch_firstcry_products(pincode: str = config.DEFAULT_PINCODE) -> dict[str, 
 
     if passes_succeeded == 0 and last_exc is not None:
         raise last_exc
+
+    if normalized_pcode != "0":
+        session.cookies.set(
+            "globalPincode", normalized_pcode, domain=".firstcry.com", path="/"
+        )
 
     return _filter_firstcry_deliverable(session, products, normalized_pcode)
 
