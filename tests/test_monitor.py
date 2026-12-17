@@ -621,12 +621,137 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
             (scraper.Product("14c", "Hot Wheels Ferrari F2004 & Head Gasket (Set)", "HW", "358", "358", "u", True, None, "Circle", "Mainline", 2, "Ferrari F2004", "brand-new"), False),
             # Generic bundle without good mainlines on marketplace -> reject
             (scraper.Product("15", "Hot Wheels Mainline Set of 3", "HW", "537", "537", "u", True, 1, "Redliner", "Hotwheels Mainline"), False),
+            (scraper.Product("15b", "1 + 2 fantasy) kick sauber F1+ 2 fantasy", "HW", "537", "537", "u", True, 1, "Redliner", "Hotwheels Mainline"), False),
             # Wholesale 72 pcs box -> reject
             (scraper.Product("16", "HOT WHEELS MAINLINE 2026 Q CASE 72 PCS BOX", "HW", "12888", "12888", "u", True, 1, "Karz and Dolls", "mainlines"), False),
+            # Flipkart 5 Car Gift Pack, Pack of 2, and Vintage Silver Series -> pass
+            (scraper.Product("17", "HOT WHEELS 5 Car Gift Pack (HW Fun Park JBJ88)", "HW", "899", "899", "u", True, None, "Flipkart"), True),
+            (scraper.Product("18", "HOT WHEELS Die Cast Toy Car (Pack of 2)", "HW", "203", "359", "u", True, None, "Flipkart"), True),
+            (scraper.Product("19", "HOT WHEELS 1:64 Scale Die-Cast Vintage Alfa Romeo GTV6 30 Toy Car", "HW", "296", "299", "u", True, None, "Flipkart"), True),
         ]
         for prod, expected in cases:
             with self.subTest(pid=prod.product_id, title=prod.title):
                 self.assertEqual(monitor.passes_product_filters(prod), expected)
+
+    def test_parse_flipkart_html_rejects_clone_brands_and_reads_subtitle_pack(self) -> None:
+        state = {
+            "pageDataV4": {
+                "page": {
+                    "data": {
+                        "10003": [
+                            {
+                                "widget": {
+                                    "data": {
+                                        "products": [
+                                            {
+                                                "productInfo": {
+                                                    "value": {
+                                                        "id": "REAL2PACK",
+                                                        "titles": {
+                                                            "superTitle": "HOT WHEELS",
+                                                            "title": "HOT WHEELS Die Cast Toy Car (Pack of 2)",
+                                                            "subtitle": "Multicolor, Pack of: 2",
+                                                        },
+                                                        "availability": {"displayState": "IN_STOCK"},
+                                                        "pricing": {
+                                                            "prices": [
+                                                                {"strikeOff": True, "value": 359},
+                                                                {"strikeOff": False, "value": 203},
+                                                            ]
+                                                        },
+                                                        "baseUrl": "/hot-wheels-2pk/p/itm1",
+                                                    }
+                                                }
+                                            },
+                                            {
+                                                "productInfo": {
+                                                    "value": {
+                                                        "id": "FAKE1",
+                                                        "titles": {
+                                                            "superTitle": "CountryLink",
+                                                            "title": "CountryLink Hot Wheels Ferrari Style 1:64 Scale Metal Car",
+                                                            "subtitle": "Red, Pack of: 1",
+                                                        },
+                                                        "availability": {"displayState": "IN_STOCK"},
+                                                        "pricing": {
+                                                            "prices": [{"strikeOff": False, "value": 197}]
+                                                        },
+                                                        "baseUrl": "/fake/p/itm2",
+                                                    }
+                                                }
+                                            },
+                                        ]
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+        page_html = f"<script>window.__INITIAL_STATE__ = {json.dumps(state)};</script>"
+        products = scraper.parse_flipkart_html(page_html)
+        self.assertEqual(set(products.keys()), {"flipkart:REAL2PACK"})
+        self.assertEqual(products["flipkart:REAL2PACK"].pack_count, 2)
+
+    def test_price_drop_alert_and_partial_store_missing_grace(self) -> None:
+        # 1. Price drop on already in-stock item (179 -> 1) fires PRICE_DROP once
+        prev_state = {
+            "circle:abc": {
+                "title": "Hot Wheels Porsche 911 GT3",
+                "price": "179",
+                "mrp": "179",
+                "url": "https://www.circlestore.in/product/abc",
+                "in_stock": True,
+                "store": "Circle",
+            }
+        }
+        live_drop = {
+            "circle:abc": scraper.Product(
+                "circle:abc",
+                "Hot Wheels Porsche 911 GT3",
+                "Hot Wheels",
+                "1",
+                "179",
+                "https://www.circlestore.in/product/abc",
+                True,
+                None,
+                "Circle",
+            )
+        }
+        alerts, _, _ = monitor.evaluate_alerts(live_drop, prev_state)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0].event_type, "PRICE_DROP")
+
+        # Subsequent poll at same ₹1 price does not re-alert
+        prev_state["circle:abc"]["price"] = "1"
+        alerts2, _, _ = monitor.evaluate_alerts(live_drop, prev_state)
+        self.assertEqual(alerts2, [])
+
+        # 2. Flipkart partial catalog missing grace prevents false OOS on 1-4 misses
+        with TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+            fk_state = {
+                "flipkart:FK1": {
+                    "title": "HOT WHEELS 5 Car Gift Pack",
+                    "price": "899",
+                    "mrp": "899",
+                    "url": "https://www.flipkart.com/x",
+                    "in_stock": True,
+                    "store": "Flipkart",
+                }
+            }
+            for expected_miss in range(1, config.MISSING_POLLS_BEFORE_OOS):
+                monitor.save_state(state_path, {}, fk_state, succeeded_stores={"Flipkart"})
+                fk_state = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertTrue(fk_state["flipkart:FK1"]["in_stock"])
+                self.assertEqual(fk_state["flipkart:FK1"]["missing_polls"], expected_miss)
+
+            # On threshold miss, marks out of stock
+            monitor.save_state(state_path, {}, fk_state, succeeded_stores={"Flipkart"})
+            fk_state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertFalse(fk_state["flipkart:FK1"]["in_stock"])
+            self.assertNotIn("missing_polls", fk_state["flipkart:FK1"])
 
 
 if __name__ == "__main__":

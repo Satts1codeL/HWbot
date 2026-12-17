@@ -61,7 +61,8 @@ _PACK_COUNT_PATTERNS = (
     re.compile(r"\b(?:pack|set|bundle|lot)\s+of\s+(\d+)\b", re.IGNORECASE),
     re.compile(r"\b(\d+)\s*-\s*pack\b", re.IGNORECASE),
     re.compile(r"\b(\d+)\s+packs?\b", re.IGNORECASE),
-    re.compile(r"\b(\d+)\s*-\s*car\s+(?:box\s+)?set\b", re.IGNORECASE),
+    re.compile(r"\b(\d+)\s*-?\s*car\s+(?:gift\s+|box\s+)?(?:pack|set)\b", re.IGNORECASE),
+    re.compile(r"\bgift\s+pack\s+(\d+)\s*car\b", re.IGNORECASE),
     re.compile(r"\b(\d+)\s+pcs?\b", re.IGNORECASE),
 )
 _SILVER_SERIES_PATTERN = _compile_keyword_pattern(
@@ -70,7 +71,9 @@ _SILVER_SERIES_PATTERN = _compile_keyword_pattern(
         "hw-silver-series",
         "neon speeders",
         "neon speeder",
+        "vintage",
         "vintage club",
+        "with exclusive wheels",
         "pantone",
         "ultra hots",
         "card art premiums",
@@ -126,9 +129,17 @@ _UNCOUNTED_BUNDLE_PATTERN = _compile_keyword_pattern(
 )
 
 
+_FANTASY_MENTION_PATTERN = re.compile(r"\bfantas(?:y|ies)\b", re.IGNORECASE)
+_NO_FANTASY_MENTION_PATTERN = re.compile(r"\b(?:no|non|without)\s*[-]?\s*fantas(?:y|ies)\b", re.IGNORECASE)
+
+
 def is_excluded(title: str) -> bool:
-    """Return True if the product title matches any hard-exclude keyword."""
-    return bool(_EXCLUDE_PATTERN.search(title))
+    """Return True if the product title matches any hard-exclude keyword or fantasy bundle."""
+    if _EXCLUDE_PATTERN.search(title):
+        return True
+    if _FANTASY_MENTION_PATTERN.search(title) and not _NO_FANTASY_MENTION_PATTERN.search(title):
+        return True
+    return False
 
 
 def is_allowed_car(title: str) -> bool:
@@ -335,18 +346,30 @@ def save_state(
 ) -> None:
     """Persist product state deterministically so git diffs stay clean."""
     state_file.parent.mkdir(parents=True, exist_ok=True)
+    partial_stores = set(getattr(config, "PARTIAL_CATALOG_STORES", ()))
+    missing_threshold = max(1, int(getattr(config, "MISSING_POLLS_BEFORE_OOS", 5)))
     merged: dict[str, dict[str, Any]] = {}
     for pid, entry in previous_state.items():
         if not isinstance(entry, dict):
             continue
         copied = dict(entry)
+        store_name = _infer_store_from_state(pid, copied)
         if (
             succeeded_stores
             and pid not in products
-            and _infer_store_from_state(pid, copied) in succeeded_stores
+            and store_name in succeeded_stores
             and copied.get("in_stock")
         ):
-            copied["in_stock"] = False
+            if store_name in partial_stores:
+                missing_polls = int(copied.get("missing_polls") or 0) + 1
+                if missing_polls >= missing_threshold:
+                    copied["in_stock"] = False
+                    copied.pop("missing_polls", None)
+                else:
+                    copied["missing_polls"] = missing_polls
+            else:
+                copied["in_stock"] = False
+                copied.pop("missing_polls", None)
         merged[pid] = copied
 
     for pid, product in products.items():
@@ -357,7 +380,20 @@ def save_state(
         fh.write("\n")
 
 
-_EVENT_ORDER = {"IN_STOCK": 0, "RESTOCK": 1, "OUT_OF_STOCK": 2}
+_EVENT_ORDER = {"IN_STOCK": 0, "RESTOCK": 1, "PRICE_DROP": 2, "OUT_OF_STOCK": 3}
+
+
+def _is_significant_price_drop(prev_price_raw: Any, curr_price_raw: str) -> bool:
+    prev_price = _parse_numeric_price(str(prev_price_raw or ""))
+    curr_price = _parse_numeric_price(curr_price_raw)
+    if not prev_price or not curr_price or curr_price >= prev_price:
+        return False
+    low_thresh = float(getattr(config, "PRICE_DROP_LOW_PRICE_THRESHOLD", 50.0))
+    pct_thresh = float(getattr(config, "PRICE_DROP_ALERT_PERCENT", 25.0))
+    if curr_price <= low_thresh:
+        return True
+    drop_pct = ((prev_price - curr_price) / prev_price) * 100.0
+    return drop_pct >= pct_thresh
 
 
 def evaluate_alerts(
@@ -392,6 +428,12 @@ def evaluate_alerts(
             elif was_in_stock and not product.in_stock:
                 alerts.append(
                     AlertEvent(product=product, event_type="OUT_OF_STOCK", priority=priority)
+                )
+            elif was_in_stock and product.in_stock and _is_significant_price_drop(
+                prev.get("price"), product.price
+            ):
+                alerts.append(
+                    AlertEvent(product=product, event_type="PRICE_DROP", priority=priority)
                 )
 
     # Deliver priority alerts first, then in-stock/restock before out-of-stock.

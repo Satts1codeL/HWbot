@@ -28,6 +28,7 @@ class AlertEvent:
         tag_map = {
             "IN_STOCK": "✅ IN STOCK",
             "RESTOCK": "🔄 RESTOCK",
+            "PRICE_DROP": "💸 PRICE DROP",
             "OUT_OF_STOCK": "🔴 OUT OF STOCK",
         }
         base_tag = tag_map.get(self.event_type, self.event_type)

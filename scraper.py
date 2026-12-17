@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import html
 import json
@@ -116,7 +117,7 @@ def _create_http_session(methods: tuple[str, ...] = ("GET", "POST")) -> requests
     session = requests.Session()
     retry = Retry(
         total=config.MAX_RETRIES,
-        backoff_factor=1.0,
+        backoff_factor=0.4,
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=methods,
     )
@@ -396,7 +397,7 @@ def fetch_firstcry_products(pincode: str = config.DEFAULT_PINCODE) -> dict[str, 
 
     for idx, (sort_expr, oos_flag, pass_label, pass_pcode) in enumerate(query_runs):
         if idx > 0:
-            time.sleep(0.4)
+            time.sleep(0.05)
         try:
             pass_products = _fetch_firstcry_pass(
                 session=session,
@@ -547,6 +548,25 @@ def fetch_blinkit_products(
     return products
 
 
+def _iter_flipkart_products_from_state(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect product dicts across all Flipkart pageDataV4 widget slots."""
+    data_map = state.get("pageDataV4", {}).get("page", {}).get("data", {})
+    if not isinstance(data_map, dict):
+        return []
+    collected: list[dict[str, Any]] = []
+    for slot_list in data_map.values():
+        if not isinstance(slot_list, list):
+            continue
+        for slot in slot_list:
+            if not isinstance(slot, dict):
+                continue
+            widget_data = (slot.get("widget") or {}).get("data") or {}
+            for item in widget_data.get("products") or []:
+                if isinstance(item, dict):
+                    collected.append(item)
+    return collected
+
+
 def parse_flipkart_html(page_html: str) -> dict[str, Product]:
     """Extract Hot Wheels listings from Flipkart search __INITIAL_STATE__."""
     match = re.search(
@@ -558,85 +578,114 @@ def parse_flipkart_html(page_html: str) -> dict[str, Product]:
         return {}
 
     state = json.loads(match.group(1))
-    slots = (
-        state.get("pageDataV4", {})
-        .get("page", {})
-        .get("data", {})
-        .get("10003", [])
-    )
-
     products: dict[str, Product] = {}
-    for slot in slots:
-        widget_data = (slot.get("widget") or {}).get("data") or {}
-        for item in widget_data.get("products") or []:
-            val = (item.get("productInfo") or {}).get("value") or {}
-            raw_id = str(val.get("id") or "").strip()
-            title = str((val.get("titles") or {}).get("title") or "").strip()
-            if not raw_id or not title or not _is_hot_wheels_text(title):
-                continue
 
-            display_state = str(
-                (val.get("availability") or {}).get("displayState") or ""
-            ).upper()
-            buyable = str(
-                (val.get("buyability") or {}).get("intent") or ""
-            ).lower()
-            in_stock = display_state == "IN_STOCK" or (
-                not display_state and buyable == "positive"
-            )
+    for item in _iter_flipkart_products_from_state(state):
+        val = (item.get("productInfo") or {}).get("value") or {}
+        raw_id = str(val.get("id") or "").strip()
+        titles = val.get("titles") or {}
+        title = str(titles.get("title") or "").strip()
+        super_title = str(titles.get("superTitle") or "").strip()
+        subtitle = str(titles.get("subtitle") or "").strip()
+        if not raw_id or not title or not _is_hot_wheels_text(title):
+            continue
 
-            price = ""
-            mrp = ""
-            for p_entry in (val.get("pricing") or {}).get("prices") or []:
-                val_str = _clean_price(p_entry.get("value"))
-                if p_entry.get("strikeOff"):
-                    mrp = val_str
-                else:
-                    price = val_str
-            if not price:
-                price = mrp
-            if not mrp:
-                mrp = price
+        # Reject third-party clone brands (e.g. CountryLink/Arizuul) stuffing "Hot Wheels" in titles.
+        if super_title and not _is_hot_wheels_text(super_title) and "mattel" not in super_title.lower():
+            continue
 
-            base_url = str(val.get("baseUrl") or "").strip()
-            full_url = (
-                base_url
-                if base_url.startswith("http")
-                else f"https://www.flipkart.com{base_url}"
-            )
-            key = f"flipkart:{raw_id}"
-            products[key] = Product(
-                product_id=key,
-                title=title,
-                brand="Hot Wheels",
-                price=price,
-                mrp=mrp,
-                url=full_url,
-                in_stock=in_stock,
-                stock_qty=None,
-                store="Flipkart",
-            )
+        display_state = str(
+            (val.get("availability") or {}).get("displayState") or ""
+        ).upper()
+        buyable = str(
+            (val.get("buyability") or {}).get("intent") or ""
+        ).lower()
+        in_stock = display_state == "IN_STOCK" or (
+            not display_state and buyable == "positive"
+        )
+
+        price = ""
+        mrp = ""
+        for p_entry in (val.get("pricing") or {}).get("prices") or []:
+            val_str = _clean_price(p_entry.get("value"))
+            if p_entry.get("strikeOff"):
+                mrp = val_str
+            else:
+                price = val_str
+        if not price:
+            price = mrp
+        if not mrp:
+            mrp = price
+
+        pack_count: int | None = None
+        pack_m = re.search(r"pack\s+of\s*:?\s*(\d+)", subtitle, re.I)
+        if pack_m:
+            try:
+                cnt = int(pack_m.group(1))
+                if cnt > 0:
+                    pack_count = cnt
+            except ValueError:
+                pass
+
+        base_url = str(val.get("baseUrl") or "").strip()
+        full_url = (
+            base_url
+            if base_url.startswith("http")
+            else f"https://www.flipkart.com{base_url}"
+        )
+        key = f"flipkart:{raw_id}"
+        products[key] = Product(
+            product_id=key,
+            title=title,
+            brand=super_title or "Hot Wheels",
+            price=price,
+            mrp=mrp,
+            url=full_url,
+            in_stock=in_stock,
+            stock_qty=None,
+            store="Flipkart",
+            pack_count=pack_count,
+        )
 
     return products
 
 
-def fetch_flipkart_products() -> dict[str, Product]:
-    """Fetch Hot Wheels listings from Flipkart search pages."""
+def _fetch_flipkart_single_url(url: str) -> dict[str, Product]:
     session = _create_http_session(("GET",))
     session.headers.update(
         {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
     )
+    resp = session.get(url, timeout=config.REQUEST_TIMEOUT_SECONDS)
+    resp.raise_for_status()
+    return parse_flipkart_html(resp.text)
 
+
+def fetch_flipkart_products() -> dict[str, Product]:
+    """Fetch Hot Wheels listings concurrently across Flipkart search pages."""
+    urls = list(config.FLIPKART_SEARCH_URLS)
     products: dict[str, Product] = {}
-    for url in config.FLIPKART_SEARCH_URLS:
-        resp = session.get(url, timeout=config.REQUEST_TIMEOUT_SECONDS)
-        resp.raise_for_status()
-        parsed = parse_flipkart_html(resp.text)
-        products.update(parsed)
-        time.sleep(0.25)
+    pages_succeeded = 0
+    last_exc: Exception | None = None
 
+    with ThreadPoolExecutor(max_workers=min(5, len(urls))) as pool:
+        futures = {pool.submit(_fetch_flipkart_single_url, url): url for url in urls}
+        for fut in as_completed(futures):
+            url = futures[fut]
+            try:
+                parsed = fut.result()
+                pages_succeeded += 1
+                for pid, prod in parsed.items():
+                    existing = products.get(pid)
+                    if existing is None or (prod.in_stock and not existing.in_stock):
+                        products[pid] = prod
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("[Flipkart] query failed (%s): %s", url, exc)
+
+    if pages_succeeded == 0 and last_exc is not None:
+        raise last_exc
     if not products:
         raise RuntimeError("Flipkart returned 0 Hot Wheels listings (possible block or layout change)")
     return products
@@ -825,37 +874,42 @@ def parse_karzanddolls_html(
     return products
 
 
-def fetch_karzanddolls_products() -> dict[str, Product]:
-    """Fetch Hot Wheels listings across Karz and Dolls category pages."""
+def _fetch_karzanddolls_category(path: str) -> dict[str, Product]:
     session = _create_http_session(("GET",))
     session.headers.update(
         {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
     )
+    url = f"{config.KARZANDDOLLS_BASE_URL}{path}"
+    resp = session.get(url, timeout=config.REQUEST_TIMEOUT_SECONDS)
+    if resp.status_code == 404:
+        return {}
+    resp.raise_for_status()
+    return parse_karzanddolls_html(resp.text, category_path=path)
 
+
+def fetch_karzanddolls_products() -> dict[str, Product]:
+    """Fetch Hot Wheels listings concurrently across Karz and Dolls category pages."""
+    paths = list(config.KARZANDDOLLS_CATEGORY_PATHS)
     products: dict[str, Product] = {}
     pages_succeeded = 0
     last_exc: Exception | None = None
 
-    for idx, path in enumerate(config.KARZANDDOLLS_CATEGORY_PATHS):
-        if idx > 0:
-            time.sleep(0.2)
-        url = f"{config.KARZANDDOLLS_BASE_URL}{path}"
-        try:
-            resp = session.get(url, timeout=config.REQUEST_TIMEOUT_SECONDS)
-            if resp.status_code == 404:
-                continue
-            resp.raise_for_status()
-            parsed = parse_karzanddolls_html(resp.text, category_path=path)
-            pages_succeeded += 1
-            for pid, prod in parsed.items():
-                existing = products.get(pid)
-                if existing is None or (prod.in_stock and not existing.in_stock):
-                    products[pid] = prod
-        except Exception as exc:
-            last_exc = exc
-            logger.warning("[Karz and Dolls] failed %s (%s).", path, exc)
+    with ThreadPoolExecutor(max_workers=min(5, len(paths))) as pool:
+        futures = {pool.submit(_fetch_karzanddolls_category, path): path for path in paths}
+        for fut in as_completed(futures):
+            path = futures[fut]
+            try:
+                parsed = fut.result()
+                pages_succeeded += 1
+                for pid, prod in parsed.items():
+                    existing = products.get(pid)
+                    if existing is None or (prod.in_stock and not existing.in_stock):
+                        products[pid] = prod
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("[Karz and Dolls] failed %s (%s).", path, exc)
 
     if pages_succeeded == 0 and last_exc is not None:
         raise last_exc
@@ -922,44 +976,47 @@ def parse_redliner_html(page_html: str) -> tuple[dict[str, Product], int]:
     return products, total_pages
 
 
-def fetch_redliner_products() -> dict[str, Product]:
-    """Fetch in-stock MRP Hot Wheels listings from Redliner browse pages."""
+def _fetch_redliner_page(page: int) -> tuple[dict[str, Product], int]:
     session = _create_http_session(("GET",))
     session.headers.update(
         {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
     )
+    params: list[tuple[str, str]] = [
+        ("in_stock", "1"),
+        ("mrp", "1"),
+        ("sort", "newest"),
+        ("page", str(page)),
+    ]
+    for cat in config.REDLINER_CATEGORIES:
+        params.append(("category[]", cat))
+    resp = session.get(
+        config.REDLINER_BROWSE_URL,
+        params=params,
+        timeout=config.REQUEST_TIMEOUT_SECONDS,
+    )
+    resp.raise_for_status()
+    return parse_redliner_html(resp.text)
 
-    products: dict[str, Product] = {}
-    max_pages = max(1, getattr(config, "REDLINER_MAX_PAGES", 3))
-    total_pages = max_pages
 
-    for page in range(1, max_pages + 1):
-        if page > total_pages:
-            break
-        if page > 1:
-            time.sleep(0.25)
-        params: list[tuple[str, str]] = [
-            ("in_stock", "1"),
-            ("mrp", "1"),
-            ("sort", "newest"),
-            ("page", str(page)),
-        ]
-        for cat in config.REDLINER_CATEGORIES:
-            params.append(("category[]", cat))
+def fetch_redliner_products() -> dict[str, Product]:
+    """Fetch in-stock MRP Hot Wheels listings concurrently from Redliner."""
+    max_pages = max(1, getattr(config, "REDLINER_MAX_PAGES", 12))
+    products, discovered_pages = _fetch_redliner_page(1)
+    total_pages = min(max_pages, discovered_pages)
+    if total_pages <= 1 or not products:
+        return products
 
-        resp = session.get(
-            config.REDLINER_BROWSE_URL,
-            params=params,
-            timeout=config.REQUEST_TIMEOUT_SECONDS,
-        )
-        resp.raise_for_status()
-        parsed, discovered_pages = parse_redliner_html(resp.text)
-        total_pages = min(max_pages, discovered_pages)
-        products.update(parsed)
-        if not parsed:
-            break
+    with ThreadPoolExecutor(max_workers=min(5, total_pages - 1)) as pool:
+        futures = {pool.submit(_fetch_redliner_page, p): p for p in range(2, total_pages + 1)}
+        for fut in as_completed(futures):
+            page = futures[fut]
+            try:
+                parsed, _ = fut.result()
+                products.update(parsed)
+            except Exception as exc:
+                logger.warning("[Redliner] page %d failed (%s).", page, exc)
 
     return products
 
@@ -1035,8 +1092,7 @@ def parse_circle_payload(items: list[dict[str, Any]]) -> dict[str, Product]:
     return products
 
 
-def fetch_circle_products() -> dict[str, Product]:
-    """Fetch active Hot Wheels listings from Circle (circlestore.in) Supabase API."""
+def _fetch_circle_query(params: dict[str, str]) -> dict[str, Product]:
     session = _create_http_session(("GET",))
     session.headers.update(
         {
@@ -1045,7 +1101,18 @@ def fetch_circle_products() -> dict[str, Product]:
             "Accept": "application/json",
         }
     )
+    resp = session.get(
+        config.CIRCLE_API_URL,
+        params=params,
+        timeout=config.REQUEST_TIMEOUT_SECONDS,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    return parse_circle_payload(payload) if isinstance(payload, list) else {}
 
+
+def fetch_circle_products() -> dict[str, Product]:
+    """Fetch active Hot Wheels listings concurrently from Circle (circlestore.in)."""
     select_cols = (
         "id,name,price,original_price,condition,product_status,product_display,"
         "product_url_key,attributes,specifications,dynamic_data"
@@ -1057,7 +1124,7 @@ def fetch_circle_products() -> dict[str, Product]:
             "product_display": "eq.Y",
             "category_id": f"eq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
             "price": f"lte.{config.MRP_MAINLINE_SINGLE}",
-            "order": "created_at.desc",
+            "order": "updated_at.desc.nullslast",
             "limit": str(config.CIRCLE_LOW_PRICE_LIMIT),
         },
         {
@@ -1067,25 +1134,38 @@ def fetch_circle_products() -> dict[str, Product]:
             "category_id": f"eq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
             "price": f"gt.{config.MRP_MAINLINE_SINGLE}",
             "and": f"(price.lte.{config.MRP_F1_10PACK})",
-            "order": "created_at.desc",
+            "order": "updated_at.desc.nullslast",
             "limit": str(config.CIRCLE_HIGH_PRICE_LIMIT),
+        },
+        {
+            "select": select_cols,
+            "product_status": "eq.Active",
+            "product_display": "eq.Y",
+            "category_id": f"neq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
+            "or": "(name.ilike.*hot wheel*,name.ilike.*hotwheel*)",
+            "price": f"lte.{config.MRP_10PACK}",
+            "order": "updated_at.desc.nullslast",
+            "limit": "100",
         },
     )
 
     products: dict[str, Product] = {}
-    for idx, params in enumerate(queries):
-        if idx > 0:
-            time.sleep(0.2)
-        resp = session.get(
-            config.CIRCLE_API_URL,
-            params=params,
-            timeout=config.REQUEST_TIMEOUT_SECONDS,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        if isinstance(payload, list):
-            products.update(parse_circle_payload(payload))
+    queries_succeeded = 0
+    last_exc: Exception | None = None
 
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+        futures = [pool.submit(_fetch_circle_query, q) for q in queries]
+        for fut in as_completed(futures):
+            try:
+                parsed = fut.result()
+                queries_succeeded += 1
+                products.update(parsed)
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("[Circle] query failed (%s).", exc)
+
+    if queries_succeeded == 0 and last_exc is not None:
+        raise last_exc
     return products
 
 
@@ -1096,7 +1176,7 @@ def fetch_all_products_with_errors(
     stores: tuple[str, ...] | list[str] | None = None,
     blinkit_proxy: str | None = None,
 ) -> tuple[dict[str, Product], set[str], dict[str, str]]:
-    """Fetch listings across enabled stores, returning products, successes, and errors."""
+    """Fetch listings concurrently across enabled stores, returning products, successes, and errors."""
     all_products: dict[str, Product] = {}
     succeeded_stores: set[str] = set()
     store_errors: dict[str, str] = {}
@@ -1111,27 +1191,36 @@ def fetch_all_products_with_errors(
         "Amazon": fetch_amazon_products,
     }
 
-    target_stores = stores if stores is not None else config.ENABLED_STORES
+    target_stores = list(stores if stores is not None else config.ENABLED_STORES)
+    valid_stores: list[str] = []
     for store in target_stores:
-        fetcher = store_fetchers.get(store)
-        if fetcher is None:
+        if store not in store_fetchers:
             logger.warning("Unknown store %r; skipping.", store)
-            continue
-        try:
-            items = fetcher()
-            all_products.update(items)
-            succeeded_stores.add(store)
-            in_stock = sum(1 for p in items.values() if p.in_stock)
-            logger.info(
-                "[%s] fetched %d products (%d in stock, %d out of stock).",
-                store,
-                len(items),
-                in_stock,
-                len(items) - in_stock,
-            )
-        except Exception as exc:
-            store_errors[store] = str(exc)
-            logger.warning("[%s] fetch failed (%s); skipping this store.", store, exc)
+        else:
+            valid_stores.append(store)
+
+    if not valid_stores:
+        return all_products, succeeded_stores, store_errors
+
+    with ThreadPoolExecutor(max_workers=len(valid_stores)) as pool:
+        futures = {pool.submit(store_fetchers[s]): s for s in valid_stores}
+        for fut in as_completed(futures):
+            store = futures[fut]
+            try:
+                items = fut.result()
+                all_products.update(items)
+                succeeded_stores.add(store)
+                in_stock = sum(1 for p in items.values() if p.in_stock)
+                logger.info(
+                    "[%s] fetched %d products (%d in stock, %d out of stock).",
+                    store,
+                    len(items),
+                    in_stock,
+                    len(items) - in_stock,
+                )
+            except Exception as exc:
+                store_errors[store] = str(exc)
+                logger.warning("[%s] fetch failed (%s); skipping this store.", store, exc)
 
     return all_products, succeeded_stores, store_errors
 

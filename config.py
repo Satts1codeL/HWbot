@@ -41,9 +41,15 @@ BLINKIT_SEARCH_QUERIES = (
 )
 BLINKIT_MAX_PAGES = 2
 FLIPKART_SEARCH_URLS = (
-    "https://www.flipkart.com/search?q=hot+wheels&sort=recency_desc",
-    "https://www.flipkart.com/search?q=hot+wheels&sort=price_asc",
-    "https://www.flipkart.com/search?q=hot+wheels",
+    "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.brand%255B%255D%3DHOT%2BWHEELS&sort=recency_desc",
+    "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.brand%255B%255D%3DHOT%2BWHEELS&sort=price_asc&page=1",
+    "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.brand%255B%255D%3DHOT%2BWHEELS&sort=price_asc&page=2",
+    "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.brand%255B%255D%3DHOT%2BWHEELS&sort=price_asc&page=3",
+    "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.brand%255B%255D%3DHOT%2BWHEELS&sort=popularity",
+    "https://www.flipkart.com/search?q=hot+wheels+silver+series&sort=price_asc",
+    "https://www.flipkart.com/search?q=hot+wheels+premium&sort=price_asc",
+    "https://www.flipkart.com/search?q=hot+wheels+5+pack&sort=price_asc",
+    "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.price_range.from%3DMin&p%5B%5D=facets.price_range.to%3D300",
 )
 AMAZON_SEARCH_URLS = (
     "https://www.amazon.in/s?k=hot+wheels",
@@ -75,13 +81,22 @@ REDLINER_CATEGORIES = (
     "treasure-hunt",
     "super-treasure-hunt",
 )
-REDLINER_MAX_PAGES = 3
+REDLINER_MAX_PAGES = 12
 
 CIRCLE_API_URL = "https://circleapi.circlestore.in/rest/v1/products_unified"
 CIRCLE_PUBLIC_KEY = "sb_publishable_30W0gBBZy5F_DYBuNTiXFQ_NjkZGIKL"
 CIRCLE_HOT_WHEELS_CATEGORY_ID = 140
-CIRCLE_LOW_PRICE_LIMIT = 350
-CIRCLE_HIGH_PRICE_LIMIT = 250
+CIRCLE_LOW_PRICE_LIMIT = 500
+CIRCLE_HIGH_PRICE_LIMIT = 400
+
+# Partial/search-ranked marketplaces can rotate items off page 1 between polls;
+# wait this many consecutive missing polls before marking an item out of stock.
+PARTIAL_CATALOG_STORES = ("Flipkart", "Circle")
+MISSING_POLLS_BEFORE_OOS = 5
+
+# Alert when an already-in-stock product drops in price significantly (e.g. Rs.1 giveaways)
+PRICE_DROP_ALERT_PERCENT = 25.0
+PRICE_DROP_LOW_PRICE_THRESHOLD = 50.0
 
 # Rounded-off Indian MRP caps per Hot Wheels sub-brand (discounts below MRP always pass)
 ENFORCE_MRP_FILTER = True
@@ -114,9 +129,9 @@ FIRSTCRY_QUERY_PASSES = (
     ("NewArrivals", "0", "in-stock NewArrivals"),
     ("Popularity", "", "full catalog Popularity"),
 )
-FIRSTCRY_PAGE_DELAY_SECONDS = 0.25
-REQUEST_TIMEOUT_SECONDS = 20
-MAX_RETRIES = 3
+FIRSTCRY_PAGE_DELAY_SECONDS = 0.05
+REQUEST_TIMEOUT_SECONDS = 12
+MAX_RETRIES = 2
 
 STATE_FILE = Path(__file__).resolve().parent / "data" / "seen_products.json"
 DIGEST_STATE_FILE = Path(__file__).resolve().parent / "data" / "digest_state.json"
@@ -194,14 +209,21 @@ CAR_BRAND_BYPASS_STORES = ("Blinkit",)
 
 # Official multi-car packs allowed even when title doesn't name a specific car make.
 OFFICIAL_PACK_BYPASS_KEYWORDS = [
+    "pack of 2",
+    "2-pack",
+    "2 pack",
     "pack of 5",
     "5-pack",
     "5 pack",
+    "5 car",
+    "5-car",
     "bundle of 5",
     "set of 5",
     "pack of 10",
     "10-pack",
     "10 pack",
+    "10 car",
+    "10-car",
     "multipack",
 ]
 
