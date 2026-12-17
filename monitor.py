@@ -48,10 +48,81 @@ def _compile_keyword_pattern(keywords: list[str]) -> re.Pattern[str]:
 
 _EXCLUDE_PATTERN = _compile_keyword_pattern(config.HARD_EXCLUDE_KEYWORDS)
 _ALLOWED_CAR_PATTERN = _compile_keyword_pattern(config.ALLOWED_CAR_KEYWORDS)
+_OFFICIAL_PACK_PATTERN = _compile_keyword_pattern(
+    getattr(config, "OFFICIAL_PACK_BYPASS_KEYWORDS", [])
+)
 _ASSORTMENT_BYPASS_PATTERN = _compile_keyword_pattern(
     getattr(config, "ASSORTMENT_BYPASS_KEYWORDS", [])
 )
 _PRIORITY_PATTERN = _compile_keyword_pattern(config.PRIORITY_KEYWORDS)
+
+_PACK_COUNT_PATTERNS = (
+    re.compile(r"\b(?:pack|set|bundle|lot)\s+of\s+(\d+)\b", re.IGNORECASE),
+    re.compile(r"\b(\d+)\s*-\s*pack\b", re.IGNORECASE),
+    re.compile(r"\b(\d+)\s+packs?\b", re.IGNORECASE),
+    re.compile(r"\b(\d+)\s*-\s*car\s+(?:box\s+)?set\b", re.IGNORECASE),
+    re.compile(r"\b(\d+)\s+pcs?\b", re.IGNORECASE),
+)
+_SILVER_SERIES_PATTERN = _compile_keyword_pattern(
+    [
+        "silver series",
+        "hw-silver-series",
+        "neon speeders",
+        "neon speeder",
+        "vintage club",
+        "pantone",
+        "ultra hots",
+        "card art premiums",
+        "card art",
+    ]
+)
+_PREMIUM_PATTERN = _compile_keyword_pattern(
+    [
+        "car culture",
+        "boulevard",
+        "pop culture",
+        "hw-premium",
+        "hw premium",
+        "real riders",
+        "elite 64",
+        "premium",
+    ]
+)
+_TEAM_TRANSPORT_PATTERN = _compile_keyword_pattern(
+    [
+        "team transport",
+        "hw-tt",
+    ]
+)
+_F1_PATTERN = _compile_keyword_pattern(
+    [
+        "formula 1",
+        "formula-1",
+        "formula one",
+        "f1",
+    ]
+)
+_F1_PREMIUM_TEAM_PATTERN = _compile_keyword_pattern(
+    [
+        "premium",
+        "oracle red bull",
+        "aston martin aramco",
+        "bwt alpine",
+        "williams racing",
+        "scuderia ferrari hp",
+        "kick sauber",
+        "racing bulls",
+    ]
+)
+_UNCOUNTED_BUNDLE_PATTERN = _compile_keyword_pattern(
+    [
+        "combo",
+        "lot",
+        "bundle",
+        "box set",
+        "diorama",
+    ]
+)
 
 
 def is_excluded(title: str) -> bool:
@@ -64,20 +135,179 @@ def is_allowed_car(title: str) -> bool:
     return bool(_ALLOWED_CAR_PATTERN.search(title))
 
 
-def is_assortment_or_multipack(title: str) -> bool:
-    """Return True if the title is an allowed assortment or multipack listing."""
+def is_assortment_or_multipack(title: str, store: str = "") -> bool:
+    """Return True if the title is an allowed pack or retailer assortment listing."""
+    if _OFFICIAL_PACK_PATTERN.search(title):
+        return True
+    retailer_stores = getattr(config, "RETAILER_ASSORTMENT_STORES", ())
+    if store and retailer_stores and store not in retailer_stores:
+        return False
     return bool(_ASSORTMENT_BYPASS_PATTERN.search(title))
 
 
+def _parse_numeric_price(raw: str) -> float | None:
+    if not raw:
+        return None
+    cleaned = re.sub(r"[^\d.]", "", str(raw))
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _detect_pack_count(product: Product) -> int | None:
+    if product.pack_count is not None and product.pack_count > 0:
+        return product.pack_count
+    haystack = f"{product.title} {product.series}".strip()
+    for pat in _PACK_COUNT_PATTERNS:
+        m = pat.search(haystack)
+        if m:
+            try:
+                cnt = int(m.group(1))
+                if cnt > 0:
+                    return cnt
+            except ValueError:
+                pass
+    lowered = haystack.lower()
+    if "dual pack" in lowered or "hw-dual-pack" in lowered:
+        return 2
+    if "hw-5pack" in lowered or "5packs" in lowered:
+        return 5
+    return None
+
+
+def _detect_unit_mrp_cap(product: Product) -> int:
+    haystack = f"{product.title} {product.series}".strip()
+    if _TEAM_TRANSPORT_PATTERN.search(haystack):
+        return config.MRP_TEAM_TRANSPORT
+    is_f1 = bool(_F1_PATTERN.search(haystack))
+    if is_f1 and _F1_PREMIUM_TEAM_PATTERN.search(haystack) and not _OFFICIAL_PACK_PATTERN.search(haystack):
+        return config.MRP_F1_PREMIUM_SINGLE
+    if _SILVER_SERIES_PATTERN.search(haystack):
+        return config.MRP_SILVER_SINGLE
+    if _PREMIUM_PATTERN.search(haystack):
+        return config.MRP_PREMIUM_SINGLE
+    return config.MRP_MAINLINE_SINGLE
+
+
+def passes_mrp_filter(product: Product) -> bool:
+    """Return True if product price is at or below its Hot Wheels sub-brand MRP cap."""
+    if not getattr(config, "ENFORCE_MRP_FILTER", True):
+        return True
+
+    price = _parse_numeric_price(product.price)
+    mrp = _parse_numeric_price(product.mrp)
+    if price is None or price <= 0:
+        # Allow pre-seeded/out-of-stock listings with no price only on official retailers.
+        return not product.in_stock and product.store in getattr(
+            config, "RETAILER_ASSORTMENT_STORES", ()
+        )
+
+    if mrp is not None and mrp > 0 and price > mrp + 1:
+        return False
+
+    unit_cap = _detect_unit_mrp_cap(product)
+    pack_count = _detect_pack_count(product)
+    haystack = f"{product.title} {product.series}".strip()
+
+    if pack_count is not None:
+        if pack_count > config.MAX_BUNDLE_CAR_COUNT:
+            return False
+        if pack_count == 1:
+            max_allowed = unit_cap
+        elif pack_count == 2:
+            if unit_cap >= config.MRP_PREMIUM_SINGLE:
+                max_allowed = max(2 * unit_cap, config.MRP_CAR_CULTURE_2PACK)
+            else:
+                max_allowed = 2 * unit_cap
+        elif pack_count == 5:
+            if unit_cap >= config.MRP_PREMIUM_SINGLE:
+                max_allowed = config.MRP_PREMIUM_5PACK
+            elif unit_cap == config.MRP_SILVER_SINGLE:
+                max_allowed = config.MRP_SILVER_5PACK
+            else:
+                max_allowed = config.MRP_5PACK
+        elif pack_count == 6 and unit_cap == config.MRP_SILVER_SINGLE:
+            max_allowed = config.MRP_SILVER_6PACK_BOX
+        elif pack_count == 10:
+            max_allowed = (
+                config.MRP_F1_10PACK if _F1_PATTERN.search(haystack) else config.MRP_10PACK
+            )
+        else:
+            max_allowed = pack_count * unit_cap
+        return price <= max_allowed
+
+    if _UNCOUNTED_BUNDLE_PATTERN.search(haystack):
+        return price <= unit_cap
+
+    return price <= unit_cap
+
+
+def _split_bundle_cars(text: str) -> list[str]:
+    """Split a bundle model list or title into individual car segments."""
+    # Protect phrases containing '&' or 'and' that are single series/model names.
+    protected = re.sub(r"fast\s*(?:&|and)\s*furious", "FastFurious", text, flags=re.IGNORECASE)
+    parts = re.split(r"\s*(?:,|\+|&|/|\band\b)\s*", protected, flags=re.IGNORECASE)
+    cleaned: list[str] = []
+    for part in parts:
+        item = re.sub(
+            r"\b(?:hot\s*wheels?|die-?cast|mainlines?|cars?|sets?|combo|pack|of)\b",
+            " ",
+            part,
+            flags=re.IGNORECASE,
+        )
+        item = re.sub(r"[()\[\]]", " ", item)
+        item = re.sub(r"\s+", " ", item).strip(" -:")
+        if item:
+            cleaned.append(item)
+    return cleaned
+
+
+def _bundle_has_fantasy(product: Product) -> bool:
+    """Return True if a non-official multi-car bundle appears to include fantasy cars."""
+    if _OFFICIAL_PACK_PATTERN.search(product.title):
+        return False
+    pack_count = _detect_pack_count(product)
+    is_bundle = (pack_count is not None and pack_count >= 2) or bool(
+        re.search(r"\b(?:combo|set|bundle)\b", product.title, re.IGNORECASE)
+    )
+    if not is_bundle:
+        return False
+
+    if product.included_models:
+        parts = _split_bundle_cars(product.included_models)
+        if len(parts) >= 2 and any(not is_allowed_car(part) for part in parts):
+            return True
+
+    # Also inspect explicit "Car A & Car B" or "Car A + Car B" bundle titles.
+    if re.search(r"(?:\+|&|,\s*)", product.title) and not re.search(
+        r"fast\s*(?:&|and)\s*furious", product.title, re.IGNORECASE
+    ):
+        title_parts = _split_bundle_cars(product.title)
+        if len(title_parts) >= 2 and any(not is_allowed_car(part) for part in title_parts):
+            return True
+
+    return False
+
+
 def passes_product_filters(product: Product) -> bool:
-    """Return True if product passes exclude rules and car-brand/assortment filters."""
-    if is_excluded(product.title):
+    """Return True if product passes exclude, car-brand/bundle, and MRP filters."""
+    filter_text = f"{product.title} {product.included_models}".strip()
+    if is_excluded(filter_text):
+        return False
+    if not passes_mrp_filter(product):
         return False
     if not config.REQUIRE_CAR_BRAND:
         return True
     if product.store in getattr(config, "CAR_BRAND_BYPASS_STORES", ()):
         return True
-    return is_allowed_car(product.title) or is_assortment_or_multipack(product.title)
+    if _bundle_has_fantasy(product):
+        return False
+    return is_allowed_car(filter_text) or is_assortment_or_multipack(
+        product.title, store=product.store
+    )
 
 
 def is_priority(title: str) -> bool:
@@ -200,7 +430,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--digest-interval",
         type=int,
         default=config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES,
-        help="Minutes between still-in-stock digest summaries (0 disables; default 30).",
+        help="Minutes between still-in-stock digest summaries (0 disables; default 0).",
     )
     parser.add_argument(
         "--digest-now",
@@ -327,6 +557,12 @@ def filter_passing_in_stock(
 _CANONICAL_STORES = {
     "firstcry": "FirstCry",
     "blinkit": "Blinkit",
+    "karz and dolls": "Karz and Dolls",
+    "karzanddolls": "Karz and Dolls",
+    "knd": "Karz and Dolls",
+    "redliner": "Redliner",
+    "circle": "Circle",
+    "circlestore": "Circle",
     "flipkart": "Flipkart",
     "amazon": "Amazon",
 }
@@ -354,6 +590,12 @@ def _infer_store_from_state(product_id: str, entry: dict[str, Any]) -> str:
         return store
     if product_id.startswith("blinkit:"):
         return "Blinkit"
+    if product_id.startswith("karzanddolls:"):
+        return "Karz and Dolls"
+    if product_id.startswith("redliner:"):
+        return "Redliner"
+    if product_id.startswith("circle:"):
+        return "Circle"
     if product_id.startswith("flipkart:"):
         return "Flipkart"
     if product_id.startswith("amazon:"):

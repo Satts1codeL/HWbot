@@ -209,9 +209,16 @@ class MonitorStateAndCliTests(unittest.TestCase):
             self.assertTrue(saved["101"]["in_stock"])
 
     def test_resolve_target_stores_and_enabled_stores(self) -> None:
-        self.assertEqual(config.ENABLED_STORES, ("FirstCry", "Blinkit"))
-        self.assertEqual(monitor._resolve_target_stores(""), ("FirstCry", "Blinkit"))
+        self.assertEqual(
+            config.ENABLED_STORES,
+            ("FirstCry", "Blinkit", "Karz and Dolls", "Redliner", "Circle", "Flipkart"),
+        )
+        self.assertEqual(monitor._resolve_target_stores(""), config.ENABLED_STORES)
         self.assertEqual(monitor._resolve_target_stores("blinkit"), ("Blinkit",))
+        self.assertEqual(
+            monitor._resolve_target_stores("knd,redliner,circlestore,flipkart"),
+            ("Karz and Dolls", "Redliner", "Circle", "Flipkart"),
+        )
         with self.assertRaises(ValueError):
             monitor._resolve_target_stores("unknownstore")
 
@@ -340,6 +347,8 @@ class MonitorStateAndCliTests(unittest.TestCase):
             monitor.resolve_digest_state_file(custom),
             Path("data/blinkit_seen_digest.json"),
         )
+        self.assertEqual(config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES, 0)
+        self.assertEqual(monitor.parse_args([]).digest_interval, 0)
 
         with TemporaryDirectory() as tmpdir:
             digest_file = Path(tmpdir) / "digest.json"
@@ -446,6 +455,153 @@ class MonitorStateAndCliTests(unittest.TestCase):
 
             mock_notifier_cls.return_value.send_html_messages.assert_called_once()
             self.assertEqual(last_failure_alert["Blinkit"], 120.0)
+
+
+class NewStoresAndMrpFilterTests(unittest.TestCase):
+    def test_parse_karzanddolls_html_handles_nbsp_slug_and_discounts(self) -> None:
+        payload = {
+            "props": {
+                "pageProps": {
+                    "products": [
+                        {
+                            "id": 101,
+                            "pid": "BwL6916N4q",
+                            "pro_name": "KOOL KOMBI HOT WHEELS 80TH ANNIVERSARY",
+                            "product_sname": "HOT WHEELS PREMIUM POP CULTURE 2025",
+                            "slug": "kool\xa0kombi\xa080th",
+                            "act_price": 549,
+                            "dis_price": 514,
+                            "in_stock": 1,
+                        },
+                        {
+                            "id": 102,
+                            "pid": "Out1",
+                            "pro_name": "PORSCHE 911 GT3",
+                            "product_sname": "HOT WHEELS MAINLINES",
+                            "slug": "porsche-911-gt3",
+                            "act_price": 179,
+                            "dis_price": 167,
+                            "in_stock": 0,
+                        },
+                    ]
+                }
+            }
+        }
+        page_html = f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(payload)}</script></html>'
+        products = scraper.parse_karzanddolls_html(page_html, "/hot-wheels/pop-culture")
+        self.assertEqual(set(products.keys()), {"karzanddolls:BwL6916N4q", "karzanddolls:Out1"})
+        p1 = products["karzanddolls:BwL6916N4q"]
+        self.assertEqual(p1.price, "514")
+        self.assertEqual(p1.mrp, "549")
+        self.assertTrue(p1.in_stock)
+        self.assertIn("%C2%A0", p1.url)
+        self.assertFalse(products["karzanddolls:Out1"].in_stock)
+
+    def test_parse_redliner_html_extracts_price_stock_and_pages(self) -> None:
+        page_html = """
+        <div>Page 1 of 4</div>
+        <a href="https://redliner.in/listing/8764/hot-wheels-porsche-911" class="listing-card">
+          <div class="listing-body">
+            <span class="listing-category">Hotwheels Mainline</span>
+            <h4 class="listing-title">Hot Wheels Porsche 911 GT3</h4>
+            <div class="listing-stock-subtle"><span>5 left</span></div>
+            <p class="listing-price">Rs.179 MRP + Rs.150 Flat Shipping</p>
+          </div>
+        </a>
+        <a href="https://redliner.in/listing/9999/hot-wheels-supra" class="listing-card">
+          <div class="listing-body">
+            <span class="listing-category">Hotwheels Silver series</span>
+            <h4 class="listing-title">Hot Wheels Toyota Supra</h4>
+            <div class="listing-stock-subtle"><span>0 left</span></div>
+            <p class="listing-price">SOLD OUT</p>
+          </div>
+        </a>
+        """
+        products, total_pages = scraper.parse_redliner_html(page_html)
+        self.assertEqual(total_pages, 4)
+        p1 = products["redliner:8764"]
+        self.assertEqual(p1.price, "179")
+        self.assertEqual(p1.stock_qty, 5)
+        self.assertEqual(p1.series, "Hotwheels Mainline")
+        self.assertTrue(p1.in_stock)
+        self.assertFalse(products["redliner:9999"].in_stock)
+
+    def test_parse_circle_payload_extracts_series_bundle_and_condition(self) -> None:
+        items = [
+            {
+                "id": "uuid-1",
+                "name": "Hot Wheels Datsun 240Z Die-Cast Car",
+                "price": 159,
+                "original_price": 179,
+                "condition": "lightly-used",
+                "product_status": "Active",
+                "product_display": "Y",
+                "product_url_key": "hot-wheels-datsun-240z",
+                "attributes": {"hw_series": ["Mainline"]},
+                "specifications": [{"key": "series", "value": "Mainline"}],
+                "dynamic_data": {"included": {"whats_included": ["Single Car Included"]}},
+            },
+            {
+                "id": "uuid-2",
+                "name": "Hot Wheels Set of 2 Die-Cast Cars",
+                "price": 350,
+                "original_price": 358,
+                "condition": "brand-new",
+                "product_status": "Active",
+                "product_display": "Y",
+                "product_url_key": "hw-set-2",
+                "attributes": {"hw_series": ["Mainline"]},
+                "dynamic_data": {
+                    "included": {
+                        "whats_included": ["Multiple Cars Included"],
+                        "how_many_cars_are_included": 2,
+                        "which_cars_are_included": "Porsche 911 GT3, Honda Civic",
+                    }
+                },
+            },
+        ]
+        products = scraper.parse_circle_payload(items)
+        self.assertEqual(products["circle:uuid-1"].condition, "lightly-used")
+        self.assertEqual(products["circle:uuid-1"].pack_count, 1)
+        self.assertEqual(products["circle:uuid-2"].pack_count, 2)
+        self.assertEqual(
+            products["circle:uuid-2"].included_models,
+            "Porsche 911 GT3, Honda Civic",
+        )
+
+    def test_tier_aware_mrp_and_bundle_filters(self) -> None:
+        cases = [
+            # Mainline at 180 and discounted 167 -> pass
+            (scraper.Product("1", "Hot Wheels Porsche 911", "HW", "180", "179", "u", True, 1, "Redliner", "Hotwheels Mainline"), True),
+            (scraper.Product("2", "Hot Wheels Honda Civic", "HW", "167", "179", "u", True, 1, "Karz and Dolls", "mainlines"), True),
+            # Fake MRP / scalped mainline on Flipkart & Redliner -> reject
+            (scraper.Product("3", "Hot Wheels McLaren Elva Surfs Up", "HW", "296", "299", "u", True, None, "Flipkart"), False),
+            (scraper.Product("4", "Hot Wheels Honda", "HW", "300", "300", "u", True, 1, "Redliner", "Hotwheels Mainline"), False),
+            # Silver series at 300 -> pass, 350 -> reject
+            (scraper.Product("5", "Hot Wheels Neon Speeders Nissan GT-R", "HW", "300", "299", "u", True, 1, "Redliner", "Hotwheels Silver series"), True),
+            (scraper.Product("6", "Hot Wheels Silver Series Porsche", "HW", "350", "299", "u", True, 1, "Circle", "Silver Series"), False),
+            # Premium at 550 & discounted 399 -> pass; F1 Premium at 799 -> pass; scalped 1000 -> reject
+            (scraper.Product("7", "Hot Wheels Boulevard Mazda 323 GTR", "HW", "550", "549", "u", True, 1, "Redliner", "Hotwheels Premium"), True),
+            (scraper.Product("8", "Hot Wheels Pop Culture Honda Civic", "HW", "399", "549", "u", True, 1, "Karz and Dolls", "pop culture"), True),
+            (scraper.Product("9", "Aston Martin Aramco Formula One Team", "HW", "799", "799", "u", True, 1, "Karz and Dolls", "HOT WHEELS FORMULA 1 TEAM PREMIUM 2025"), True),
+            (scraper.Product("10", "Hot Wheels Boulevard BMW M3 GTR", "HW", "1750", "549", "u", True, 1, "Circle", "Premium"), False),
+            # Team Transport at 1399/1400 -> pass
+            (scraper.Product("11", "07 Honda Civic Type R Kousoku Hauler", "HW", "1299", "1399", "u", True, 1, "Karz and Dolls", "TEAM TRANSPORT"), True),
+            # Packs & Bundles
+            (scraper.Product("12", "HOT WHEELS Ferrari Die-Cast Toy Cars (Pack of 5)", "HW", "854", "899", "u", True, None, "Flipkart"), True),
+            (scraper.Product("13", "HOT WHEELS Formula-1 Die-Cast Race Toy Car (Pack of 10)", "HW", "1881", "1999", "u", True, None, "Flipkart"), True),
+            (scraper.Product("14", "Hot Wheels Set of 2 Die-Cast Cars", "HW", "350", "358", "u", True, None, "Circle", "Mainline", 2, "Porsche 911 GT3, Honda Civic", "lightly-used"), True),
+            # Mixed bundle with a fantasy car -> reject
+            (scraper.Product("14b", "Hot Wheels Set of 2 Die-Cast Cars", "HW", "358", "358", "u", True, None, "Circle", "Mainline", 2, "1983 Porsche 928s, Dessert Drifter", "brand-new"), False),
+            (scraper.Product("14c", "Hot Wheels Ferrari F2004 & Head Gasket (Set)", "HW", "358", "358", "u", True, None, "Circle", "Mainline", 2, "Ferrari F2004", "brand-new"), False),
+            # Generic bundle without good mainlines on marketplace -> reject
+            (scraper.Product("15", "Hot Wheels Mainline Set of 3", "HW", "537", "537", "u", True, 1, "Redliner", "Hotwheels Mainline"), False),
+            # Wholesale 72 pcs box -> reject
+            (scraper.Product("16", "HOT WHEELS MAINLINE 2026 Q CASE 72 PCS BOX", "HW", "12888", "12888", "u", True, 1, "Karz and Dolls", "mainlines"), False),
+        ]
+        for prod, expected in cases:
+            with self.subTest(pid=prod.product_id, title=prod.title):
+                self.assertEqual(monitor.passes_product_filters(prod), expected)
 
 
 if __name__ == "__main__":

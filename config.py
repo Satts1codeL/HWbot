@@ -3,11 +3,16 @@
 from pathlib import Path
 
 # Store integration settings
-# Only FirstCry and Blinkit (quick delivery) are enabled.
-# Standard Flipkart/Amazon catalog listings are disabled because Flipkart Minutes
-# (HYPERLOCAL) requires an authenticated hyperlocal session and Amazon Fresh/Now
-# returns 0 Hot Wheels listings for 700152.
-ENABLED_STORES = ("FirstCry", "Blinkit")
+# Enabled stores: FirstCry, Blinkit (quick delivery), Karz and Dolls, Redliner,
+# Circle (circlestore.in), and Flipkart (with strict tier-aware MRP filtering).
+ENABLED_STORES = (
+    "FirstCry",
+    "Blinkit",
+    "Karz and Dolls",
+    "Redliner",
+    "Circle",
+    "Flipkart",
+)
 
 # Default GPS coordinates near pincode 700152 (Panchpota / Dhalua, Kolkata)
 DEFAULT_PINCODE = "700152"
@@ -37,11 +42,62 @@ BLINKIT_SEARCH_QUERIES = (
 BLINKIT_MAX_PAGES = 2
 FLIPKART_SEARCH_URLS = (
     "https://www.flipkart.com/search?q=hot+wheels&sort=recency_desc",
+    "https://www.flipkart.com/search?q=hot+wheels&sort=price_asc",
     "https://www.flipkart.com/search?q=hot+wheels",
 )
 AMAZON_SEARCH_URLS = (
     "https://www.amazon.in/s?k=hot+wheels",
 )
+
+# Karz and Dolls, Redliner, and Circle (circlestore.in) endpoints
+KARZANDDOLLS_BASE_URL = "https://www.karzanddolls.com"
+KARZANDDOLLS_CATEGORY_PATHS = (
+    "/hot-wheels/mainlines",
+    "/hot-wheels/car-culture",
+    "/hot-wheels/boulevard-series",
+    "/hot-wheels/pop-culture",
+    "/hot-wheels/fast-and-furious",
+    "/hot-wheels/card-art-premiums",
+    "/hot-wheels/team-transport",
+    "/hot-wheels/gift-pack",
+    "/hot-wheels/character-cars",
+    "/hot-wheels/disney-cars",
+)
+
+REDLINER_BROWSE_URL = "https://redliner.in/browse.php"
+REDLINER_CATEGORIES = (
+    "hw-mainline",
+    "hw-silver-series",
+    "hw-premium",
+    "hw-tt",
+    "hw-5pack",
+    "hw-dual-pack",
+    "treasure-hunt",
+    "super-treasure-hunt",
+)
+REDLINER_MAX_PAGES = 3
+
+CIRCLE_API_URL = "https://circleapi.circlestore.in/rest/v1/products_unified"
+CIRCLE_PUBLIC_KEY = "sb_publishable_30W0gBBZy5F_DYBuNTiXFQ_NjkZGIKL"
+CIRCLE_HOT_WHEELS_CATEGORY_ID = 140
+CIRCLE_LOW_PRICE_LIMIT = 350
+CIRCLE_HIGH_PRICE_LIMIT = 250
+
+# Rounded-off Indian MRP caps per Hot Wheels sub-brand (discounts below MRP always pass)
+ENFORCE_MRP_FILTER = True
+MRP_MAINLINE_SINGLE = 180
+MRP_SILVER_SINGLE = 300
+MRP_PREMIUM_SINGLE = 550
+MRP_F1_PREMIUM_SINGLE = 800
+MRP_TEAM_TRANSPORT = 1400
+MRP_CAR_CULTURE_2PACK = 1500
+MRP_5PACK = 900
+MRP_SILVER_5PACK = 1500
+MRP_PREMIUM_5PACK = 2750
+MRP_10PACK = 1800
+MRP_F1_10PACK = 2000
+MRP_SILVER_6PACK_BOX = 2000
+MAX_BUNDLE_CAR_COUNT = 10
 
 # Listing targets: (CatId, SubCatId, BrandId, Label)
 # Note: CatId="5", SubCatId="" (0/0/113) is a superset of CatId="5", SubCatId="94" (5/94/113).
@@ -64,7 +120,7 @@ MAX_RETRIES = 3
 
 STATE_FILE = Path(__file__).resolve().parent / "data" / "seen_products.json"
 DIGEST_STATE_FILE = Path(__file__).resolve().parent / "data" / "digest_state.json"
-STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES = 30
+STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES = 0
 DIGEST_ITEMS_PER_MESSAGE = 15
 
 # Case-insensitive whole-word/phrase blocklist: matching products are ignored.
@@ -107,6 +163,24 @@ HARD_EXCLUDE_KEYWORDS = [
     "hopper ball",
     "helicopter",
     "super rigs",
+    "protector",
+    "protectors",
+    "protector case",
+    "display hooks",
+    "wall mount",
+    "display rack",
+    "kinder joy",
+    "color reveal",
+    "colour reveal",
+    "iso offer",
+    "72 pcs",
+    "36 pcs",
+    "24 pcs",
+    "case box",
+    "1:18",
+    "moto x-blade",
+    "keychain",
+    "keyring",
 ]
 
 # Require listings to match a recognized car brand / licensed model / F1 team
@@ -118,8 +192,23 @@ REQUIRE_CAR_BRAND = True
 # bypass the car-brand requirement (HARD_EXCLUDE_KEYWORDS still apply).
 CAR_BRAND_BYPASS_STORES = ("Blinkit",)
 
-# Assortment and multipack titles (such as Blinkit's generic 1:64 Scale Toy Car or
-# 5-packs) that bypass REQUIRE_CAR_BRAND as long as they don't hit HARD_EXCLUDE_KEYWORDS.
+# Official multi-car packs allowed even when title doesn't name a specific car make.
+OFFICIAL_PACK_BYPASS_KEYWORDS = [
+    "pack of 5",
+    "5-pack",
+    "5 pack",
+    "bundle of 5",
+    "set of 5",
+    "pack of 10",
+    "10-pack",
+    "10 pack",
+    "multipack",
+]
+
+# Generic retailer assortment titles (e.g. Blinkit/FirstCry 1:64 Scale Toy Car)
+# that are allowed only on official retail/quick-commerce stores, NOT peer-to-peer
+# or third-party marketplaces where sellers bundle fantasy castings.
+RETAILER_ASSORTMENT_STORES = ("FirstCry", "Blinkit")
 ASSORTMENT_BYPASS_KEYWORDS = [
     "1:64 scale toy car",
     "1:64 scale die-cast",
@@ -131,15 +220,7 @@ ASSORTMENT_BYPASS_KEYWORDS = [
     "color may vary",
     "colour may vary",
     "assorted",
-    "pack of 5",
-    "5-pack",
-    "5 pack",
-    "bundle of 5",
-    "set of 5",
-    "pack of 10",
-    "10-pack",
-    "10 pack",
-    "multipack",
+    *OFFICIAL_PACK_BYPASS_KEYWORDS,
 ]
 
 # Known automotive brands (every major make/alias) so mainlines are prioritized

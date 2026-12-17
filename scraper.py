@@ -1,4 +1,4 @@
-"""Multi-store Hot Wheels scrapers (FirstCry, Blinkit, Flipkart, Amazon India)."""
+"""Multi-store Hot Wheels scrapers (FirstCry, Blinkit, Karz and Dolls, Redliner, Circle, Flipkart, Amazon)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import logging
 import re
 import time
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote, quote_plus
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -44,6 +44,10 @@ class Product:
     in_stock: bool
     stock_qty: int | None
     store: str = "FirstCry"
+    series: str = ""
+    pack_count: int | None = None
+    included_models: str = ""
+    condition: str = ""
 
     def to_state_dict(self) -> dict[str, Any]:
         """Serialize fields persisted in data/seen_products.json."""
@@ -57,6 +61,10 @@ class Product:
         if self.store != "FirstCry":
             data["store"] = self.store
         return data
+
+
+def _normalize_space(text: str) -> str:
+    return re.sub(r"\s+", " ", text.replace("\xa0", " ").replace("\u200b", "")).strip()
 
 
 def _is_hot_wheels_text(text: str) -> bool:
@@ -747,6 +755,340 @@ def fetch_amazon_products() -> dict[str, Product]:
     return products
 
 
+def parse_karzanddolls_html(
+    page_html: str,
+    category_path: str = "",
+) -> dict[str, Product]:
+    """Extract Hot Wheels listings from a Karz and Dolls Next.js __NEXT_DATA__ page."""
+    match = re.search(
+        r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+        page_html,
+        re.S,
+    )
+    if not match:
+        return {}
+
+    payload = json.loads(match.group(1))
+    items = (
+        payload.get("props", {})
+        .get("pageProps", {})
+        .get("products")
+        or []
+    )
+    cat_hint = category_path.strip("/").split("/")[-1].replace("-", " ") if category_path else ""
+
+    products: dict[str, Product] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("pid") or item.get("id") or "").strip()
+        title = _normalize_space(str(item.get("pro_name") or ""))
+        if not raw_id or not title:
+            continue
+
+        sname = _normalize_space(str(item.get("product_sname") or ""))
+        series_parts = [p for p in (sname, cat_hint) if p]
+        series = " | ".join(series_parts)
+
+        mrp = _clean_price(item.get("act_price"))
+        price = _clean_price(item.get("dis_price")) or mrp
+        if not mrp:
+            mrp = price
+
+        try:
+            in_stock = int(item.get("in_stock") or 0) > 0
+        except (TypeError, ValueError):
+            in_stock = False
+
+        raw_slug = str(item.get("slug") or "").strip()
+        encoded_slug = quote(raw_slug, safe="-_")
+        url = (
+            f"{config.KARZANDDOLLS_BASE_URL}/details/{encoded_slug}?pid={quote_plus(raw_id)}"
+            if encoded_slug
+            else f"{config.KARZANDDOLLS_BASE_URL}/hot-wheels/mainlines"
+        )
+
+        key = f"karzanddolls:{raw_id}"
+        products[key] = Product(
+            product_id=key,
+            title=title,
+            brand="Hot Wheels",
+            price=price,
+            mrp=mrp,
+            url=url,
+            in_stock=in_stock,
+            stock_qty=None,
+            store="Karz and Dolls",
+            series=series,
+        )
+
+    return products
+
+
+def fetch_karzanddolls_products() -> dict[str, Product]:
+    """Fetch Hot Wheels listings across Karz and Dolls category pages."""
+    session = _create_http_session(("GET",))
+    session.headers.update(
+        {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+    )
+
+    products: dict[str, Product] = {}
+    pages_succeeded = 0
+    last_exc: Exception | None = None
+
+    for idx, path in enumerate(config.KARZANDDOLLS_CATEGORY_PATHS):
+        if idx > 0:
+            time.sleep(0.2)
+        url = f"{config.KARZANDDOLLS_BASE_URL}{path}"
+        try:
+            resp = session.get(url, timeout=config.REQUEST_TIMEOUT_SECONDS)
+            if resp.status_code == 404:
+                continue
+            resp.raise_for_status()
+            parsed = parse_karzanddolls_html(resp.text, category_path=path)
+            pages_succeeded += 1
+            for pid, prod in parsed.items():
+                existing = products.get(pid)
+                if existing is None or (prod.in_stock and not existing.in_stock):
+                    products[pid] = prod
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("[Karz and Dolls] failed %s (%s).", path, exc)
+
+    if pages_succeeded == 0 and last_exc is not None:
+        raise last_exc
+    return products
+
+
+def parse_redliner_html(page_html: str) -> tuple[dict[str, Product], int]:
+    """Extract Hot Wheels listings and total page count from Redliner browse HTML."""
+    total_pages = 1
+    page_m = re.search(r"Page\s+\d+\s+of\s+(\d+)", page_html, re.I)
+    if page_m:
+        try:
+            total_pages = max(1, int(page_m.group(1)))
+        except ValueError:
+            total_pages = 1
+
+    blocks = re.split(r'(?=<a\s+href="https://redliner\.in/listing/\d+)', page_html)
+    products: dict[str, Product] = {}
+
+    for raw_block in blocks[1:]:
+        card = raw_block.split("</a>", 1)[0]
+        url_m = re.search(r'href="(https://redliner\.in/listing/(\d+)/[^"]*)"', card)
+        if not url_m:
+            continue
+        url = url_m.group(1).strip()
+        listing_id = url_m.group(2).strip()
+
+        title_m = re.search(r'class="listing-title[^"]*"[^>]*>(.*?)</h\d>', card, re.S)
+        title = _strip_html(title_m.group(1)) if title_m else ""
+        if not title:
+            continue
+
+        cat_m = re.search(r'class="listing-category[^"]*"[^>]*>(.*?)</span>', card, re.S)
+        category = _strip_html(cat_m.group(1)) if cat_m else ""
+
+        stk_m = re.search(
+            r'class="listing-stock-subtle[^"]*"[^>]*>.*?(\d+)\s*left',
+            card,
+            re.S | re.I,
+        )
+        stock_qty: int | None = int(stk_m.group(1)) if stk_m else None
+
+        price_block_m = re.search(r'class="listing-price[^"]*"[^>]*>(.*?)</p>', card, re.S)
+        price_block = _strip_html(price_block_m.group(1)) if price_block_m else ""
+        sold_out = "sold out" in price_block.lower() or stock_qty == 0
+
+        price_m = re.search(r"(?:Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)", price_block, re.I)
+        price = _clean_price(price_m.group(1)) if price_m else ""
+
+        key = f"redliner:{listing_id}"
+        products[key] = Product(
+            product_id=key,
+            title=title,
+            brand="Hot Wheels",
+            price=price,
+            mrp=price,
+            url=url,
+            in_stock=(not sold_out) and bool(price),
+            stock_qty=stock_qty,
+            store="Redliner",
+            series=category,
+        )
+
+    return products, total_pages
+
+
+def fetch_redliner_products() -> dict[str, Product]:
+    """Fetch in-stock MRP Hot Wheels listings from Redliner browse pages."""
+    session = _create_http_session(("GET",))
+    session.headers.update(
+        {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+    )
+
+    products: dict[str, Product] = {}
+    max_pages = max(1, getattr(config, "REDLINER_MAX_PAGES", 3))
+    total_pages = max_pages
+
+    for page in range(1, max_pages + 1):
+        if page > total_pages:
+            break
+        if page > 1:
+            time.sleep(0.25)
+        params: list[tuple[str, str]] = [
+            ("in_stock", "1"),
+            ("mrp", "1"),
+            ("sort", "newest"),
+            ("page", str(page)),
+        ]
+        for cat in config.REDLINER_CATEGORIES:
+            params.append(("category[]", cat))
+
+        resp = session.get(
+            config.REDLINER_BROWSE_URL,
+            params=params,
+            timeout=config.REQUEST_TIMEOUT_SECONDS,
+        )
+        resp.raise_for_status()
+        parsed, discovered_pages = parse_redliner_html(resp.text)
+        total_pages = min(max_pages, discovered_pages)
+        products.update(parsed)
+        if not parsed:
+            break
+
+    return products
+
+
+def parse_circle_payload(items: list[dict[str, Any]]) -> dict[str, Product]:
+    """Extract Hot Wheels listings from Circle's Supabase products_unified JSON."""
+    products: dict[str, Product] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("id") or "").strip()
+        title = _normalize_space(str(item.get("name") or ""))
+        if not raw_id or not title:
+            continue
+
+        status = str(item.get("product_status") or "").lower()
+        display = str(item.get("product_display") or "").upper()
+        in_stock = status == "active" and display == "Y"
+
+        price = _clean_price(item.get("price"))
+        mrp = _clean_price(item.get("original_price")) or price
+
+        attrs = item.get("attributes") or {}
+        hw_series = attrs.get("hw_series") if isinstance(attrs, dict) else None
+        series_tokens: list[str] = []
+        if isinstance(hw_series, list):
+            series_tokens.extend(str(s) for s in hw_series if s)
+        specs = item.get("specifications") or []
+        if isinstance(specs, list):
+            for spec in specs:
+                if isinstance(spec, dict) and str(spec.get("key") or "").lower() == "series":
+                    val = str(spec.get("value") or "").strip()
+                    if val:
+                        series_tokens.append(val)
+
+        dynamic_data = item.get("dynamic_data") or {}
+        included = dynamic_data.get("included") if isinstance(dynamic_data, dict) else {}
+        pack_count: int | None = None
+        included_models = ""
+        if isinstance(included, dict):
+            raw_count = included.get("how_many_cars_are_included")
+            if raw_count not in (None, ""):
+                try:
+                    parsed_cnt = int(float(str(raw_count)))
+                    if parsed_cnt > 0:
+                        pack_count = parsed_cnt
+                except (TypeError, ValueError):
+                    pass
+            elif included.get("whats_included") == ["Single Car Included"]:
+                pack_count = 1
+            raw_models = included.get("which_cars_are_included")
+            if isinstance(raw_models, str) and raw_models.strip():
+                included_models = _normalize_space(raw_models)
+
+        url_key = str(item.get("product_url_key") or raw_id).strip()
+        key = f"circle:{raw_id}"
+        products[key] = Product(
+            product_id=key,
+            title=title,
+            brand="Hot Wheels",
+            price=price,
+            mrp=mrp,
+            url=f"https://www.circlestore.in/product/{quote(url_key, safe='-_')}",
+            in_stock=in_stock,
+            stock_qty=None,
+            store="Circle",
+            series=" | ".join(series_tokens),
+            pack_count=pack_count,
+            included_models=included_models,
+            condition=str(item.get("condition") or "").strip(),
+        )
+
+    return products
+
+
+def fetch_circle_products() -> dict[str, Product]:
+    """Fetch active Hot Wheels listings from Circle (circlestore.in) Supabase API."""
+    session = _create_http_session(("GET",))
+    session.headers.update(
+        {
+            "apikey": config.CIRCLE_PUBLIC_KEY,
+            "Authorization": f"Bearer {config.CIRCLE_PUBLIC_KEY}",
+            "Accept": "application/json",
+        }
+    )
+
+    select_cols = (
+        "id,name,price,original_price,condition,product_status,product_display,"
+        "product_url_key,attributes,specifications,dynamic_data"
+    )
+    queries = (
+        {
+            "select": select_cols,
+            "product_status": "eq.Active",
+            "product_display": "eq.Y",
+            "category_id": f"eq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
+            "price": f"lte.{config.MRP_MAINLINE_SINGLE}",
+            "order": "created_at.desc",
+            "limit": str(config.CIRCLE_LOW_PRICE_LIMIT),
+        },
+        {
+            "select": select_cols,
+            "product_status": "eq.Active",
+            "product_display": "eq.Y",
+            "category_id": f"eq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
+            "price": f"gt.{config.MRP_MAINLINE_SINGLE}",
+            "and": f"(price.lte.{config.MRP_F1_10PACK})",
+            "order": "created_at.desc",
+            "limit": str(config.CIRCLE_HIGH_PRICE_LIMIT),
+        },
+    )
+
+    products: dict[str, Product] = {}
+    for idx, params in enumerate(queries):
+        if idx > 0:
+            time.sleep(0.2)
+        resp = session.get(
+            config.CIRCLE_API_URL,
+            params=params,
+            timeout=config.REQUEST_TIMEOUT_SECONDS,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        if isinstance(payload, list):
+            products.update(parse_circle_payload(payload))
+
+    return products
+
+
 def fetch_all_products_with_errors(
     pincode: str = config.DEFAULT_PINCODE,
     lat: str = config.DEFAULT_LAT,
@@ -762,6 +1104,9 @@ def fetch_all_products_with_errors(
     store_fetchers = {
         "FirstCry": lambda: fetch_firstcry_products(pincode=pincode),
         "Blinkit": lambda: fetch_blinkit_products(lat=lat, lon=lon, proxy=blinkit_proxy),
+        "Karz and Dolls": fetch_karzanddolls_products,
+        "Redliner": fetch_redliner_products,
+        "Circle": fetch_circle_products,
         "Flipkart": fetch_flipkart_products,
         "Amazon": fetch_amazon_products,
     }

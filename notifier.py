@@ -81,13 +81,16 @@ def format_telegram_message(alert: AlertEvent) -> str:
     safe_url = html.escape(p.url)
     price_text = format_price_line(p.price, p.mrp)
     stock_text = format_stock_level(p.in_stock, p.stock_qty)
-    return (
-        f"<b>{html.escape(alert.tag)}</b>\n"
-        f"{safe_title}\n"
-        f"💰 Price: {html.escape(price_text)}\n"
-        f"📦 Stock: {html.escape(stock_text)}\n"
-        f'🔗 <a href="{safe_url}">View on {html.escape(p.store)}</a>'
-    )
+    lines = [
+        f"<b>{html.escape(alert.tag)}</b>",
+        safe_title,
+        f"💰 Price: {html.escape(price_text)}",
+        f"📦 Stock: {html.escape(stock_text)}",
+    ]
+    if p.condition:
+        lines.append(f"🏷️ Condition: {html.escape(p.condition)}")
+    lines.append(f'🔗 <a href="{safe_url}">View on {html.escape(p.store)}</a>')
+    return "\n".join(lines)
 
 
 def format_console_preview(alert: AlertEvent) -> str:
@@ -95,9 +98,10 @@ def format_console_preview(alert: AlertEvent) -> str:
     p = alert.product
     price_text = format_price_line(p.price, p.mrp)
     stock_text = format_stock_level(p.in_stock, p.stock_qty)
+    cond_part = f" | Cond: {p.condition}" if p.condition else ""
     return (
         f"[{alert.tag}] {p.title}\n"
-        f"  ID: {p.product_id} | Price: {price_text} | Stock: {stock_text}\n"
+        f"  ID: {p.product_id} | Price: {price_text} | Stock: {stock_text}{cond_part}\n"
         f"  URL: {p.url}"
     )
 
