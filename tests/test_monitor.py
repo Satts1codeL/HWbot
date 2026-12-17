@@ -347,8 +347,8 @@ class MonitorStateAndCliTests(unittest.TestCase):
             monitor.resolve_digest_state_file(custom),
             Path("data/blinkit_seen_digest.json"),
         )
-        self.assertEqual(config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES, 0)
-        self.assertEqual(monitor.parse_args([]).digest_interval, 0)
+        self.assertEqual(config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES, 30)
+        self.assertEqual(monitor.parse_args([]).digest_interval, 30)
 
         with TemporaryDirectory() as tmpdir:
             digest_file = Path(tmpdir) / "digest.json"
@@ -369,6 +369,31 @@ class MonitorStateAndCliTests(unittest.TestCase):
                 monitor.is_digest_due(
                     digest_file, 30, now=now + timedelta(minutes=5), force=True
                 )
+            )
+
+    def test_digest_only_triggers_when_stock_changed(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            digest_file = Path(tmpdir) / "digest.json"
+            p1 = [_make_product("1", "Hot Wheels Porsche 911")]
+            sig1 = monitor.compute_in_stock_signature(p1)
+            monitor.save_digest_timestamp(digest_file, stock_hash=sig1)
+
+            # No alerts and identical in-stock set -> should NOT trigger digest.
+            self.assertFalse(
+                monitor.has_stock_changed_since_digest(digest_file, p1, [])
+            )
+
+            # If a stock alert fired earlier while digest wasn't due, pending flag persists.
+            monitor.mark_digest_stock_changed(digest_file)
+            self.assertTrue(
+                monitor.has_stock_changed_since_digest(digest_file, p1, [])
+            )
+
+            # Saving digest timestamp clears pending flag; different stock set also triggers.
+            monitor.save_digest_timestamp(digest_file, stock_hash=sig1)
+            p2 = [_make_product("1", "Hot Wheels Porsche 911"), _make_product("2", "Hot Wheels Civic")]
+            self.assertTrue(
+                monitor.has_stock_changed_since_digest(digest_file, p2, [])
             )
 
     @patch("notifier.requests.Session.post")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import logging
 import os
@@ -430,7 +431,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--digest-interval",
         type=int,
         default=config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES,
-        help="Minutes between still-in-stock digest summaries (0 disables; default 0).",
+        help="Minutes between still-in-stock digest summaries when stock changes (0 disables; default 30).",
     )
     parser.add_argument(
         "--digest-now",
@@ -508,13 +509,52 @@ def _save_digest_metadata(digest_state_file: Path, payload: dict[str, Any]) -> N
     )
 
 
-def save_digest_timestamp(digest_state_file: Path, now: datetime | None = None) -> None:
-    """Persist the timestamp of the latest still-in-stock digest."""
+def compute_in_stock_signature(products: list[Product]) -> str:
+    """Return a deterministic SHA-256 digest of currently in-stock passing product IDs."""
+    ids = sorted(p.product_id for p in products)
+    return hashlib.sha256(json.dumps(ids).encode("utf-8")).hexdigest()
+
+
+def has_stock_changed_since_digest(
+    digest_state_file: Path,
+    in_stock_passing: list[Product],
+    alerts: list[AlertEvent],
+) -> bool:
+    """Return True if stock changed since the latest digest snapshot."""
+    if alerts:
+        return True
+    payload = _load_digest_metadata(digest_state_file)
+    if payload.get("pending_stock_change"):
+        return True
+    last_sig = payload.get("last_digest_stock_hash")
+    if not isinstance(last_sig, str) or not last_sig:
+        return True
+    return compute_in_stock_signature(in_stock_passing) != last_sig
+
+
+def mark_digest_stock_changed(digest_state_file: Path) -> None:
+    """Record that stock changed so the next due digest will be sent."""
+    payload = _load_digest_metadata(digest_state_file)
+    if payload.get("pending_stock_change") is True:
+        return
+    payload["pending_stock_change"] = True
+    _save_digest_metadata(digest_state_file, payload)
+
+
+def save_digest_timestamp(
+    digest_state_file: Path,
+    now: datetime | None = None,
+    stock_hash: str | None = None,
+) -> None:
+    """Persist the timestamp and optional stock snapshot of the latest digest."""
     current = now or datetime.now(timezone.utc)
     payload = _load_digest_metadata(digest_state_file)
     payload["last_digest_at"] = (
         current.replace(microsecond=0).isoformat().replace("+00:00", "Z")
     )
+    payload["pending_stock_change"] = False
+    if stock_hash is not None:
+        payload["last_digest_stock_hash"] = stock_hash
     _save_digest_metadata(digest_state_file, payload)
 
 
@@ -717,6 +757,11 @@ def _run_once(
             base_state = {} if args.seed else previous_state
             save_state(state_file, live_products, base_state, succeeded_stores=succeeded_stores)
             _save_recorded_seeded_stores(digest_state_file, succeeded_stores)
+            seeded_in_stock, _ = filter_passing_in_stock(live_products)
+            save_digest_timestamp(
+                digest_state_file,
+                stock_hash=compute_in_stock_signature(seeded_in_stock),
+            )
             logger.info("Seeded %d products into %s without sending alerts.", len(live_products), state_file)
         return 0
 
@@ -751,14 +796,22 @@ def _run_once(
     )
 
     in_stock_passing, priority_map = filter_passing_in_stock(monitored_products)
+    stock_changed = has_stock_changed_since_digest(
+        digest_state_file,
+        in_stock_passing,
+        alerts,
+    )
     digest_due = is_digest_due(
         digest_state_file,
         args.digest_interval,
         force=args.digest_now,
     )
+    should_send_digest = bool(in_stock_passing) and (
+        args.digest_now or (digest_due and stock_changed)
+    )
     digest_messages = (
         format_still_in_stock_digests(in_stock_passing, priority_map)
-        if digest_due and in_stock_passing
+        if should_send_digest
         else []
     )
 
@@ -802,12 +855,19 @@ def _run_once(
             logger.info("Sent %d Telegram alert(s).", sent)
         if digest_messages:
             sent_digests = notifier.send_html_messages(digest_messages, disable_web_page_preview=True)
-            save_digest_timestamp(digest_state_file)
+            save_digest_timestamp(
+                digest_state_file,
+                stock_hash=compute_in_stock_signature(in_stock_passing),
+            )
             logger.info(
                 "Sent %d still-in-stock digest message(s) covering %d car(s).",
                 sent_digests,
                 len(in_stock_passing),
             )
+        elif stock_changed:
+            mark_digest_stock_changed(digest_state_file)
+    elif stock_changed:
+        mark_digest_stock_changed(digest_state_file)
 
     save_state(state_file, live_products, previous_state, succeeded_stores=succeeded_stores)
     _save_recorded_seeded_stores(digest_state_file, succeeded_stores)
