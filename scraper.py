@@ -70,9 +70,29 @@ def _normalize_space(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("\xa0", " ").replace("\u200b", "")).strip()
 
 
+_CCA_TEXT_PATTERN = re.compile(r"(?<![a-z0-9])(?:cca|cool\s*chic(?:\s*auto)?)(?![a-z0-9])", re.IGNORECASE)
+
+
+def _infer_diecast_brand(text: str, default: str = "Hot Wheels") -> str:
+    lowered = text.lower()
+    if "majorette" in lowered:
+        return "Majorette"
+    if "matchbox" in lowered or "match box" in lowered:
+        return "Matchbox"
+    if _CCA_TEXT_PATTERN.search(lowered):
+        return "CCA"
+    if "hot wheel" in lowered or "hotwheel" in lowered:
+        return "Hot Wheels"
+    return default
+
+
 def _is_hot_wheels_text(text: str) -> bool:
     lowered = text.lower()
     return "hot wheel" in lowered or "hotwheel" in lowered
+
+
+def _is_target_diecast_text(text: str) -> bool:
+    return bool(_infer_diecast_brand(text, default=""))
 
 
 def _clean_price(raw: Any) -> str:
@@ -455,9 +475,24 @@ def parse_blinkit_payload(payload: dict[str, Any]) -> tuple[dict[str, Product], 
             continue
 
         title = str((data.get("name") or {}).get("text") or "").strip()
-        brand = str((data.get("brand_name") or {}).get("text") or "").strip()
-        if not title or not _is_hot_wheels_text(f"{brand} {title}"):
+        raw_brand = str((data.get("brand_name") or {}).get("text") or "").strip()
+        if not title or not _is_target_diecast_text(f"{raw_brand} {title}"):
             continue
+        brand = _infer_diecast_brand(f"{raw_brand} {title}")
+        if brand == "Matchbox":
+            lowered_combo = f"{raw_brand} {title}".lower()
+            if (
+                "sticks" in lowered_combo
+                or "safety match" in lowered_combo
+                or (
+                    raw_brand.lower() not in {"matchbox", "mattel", ""}
+                    and not any(
+                        tok in lowered_combo
+                        for tok in ("die cast", "die-cast", "diecast", "1:64", "toy car", "mattel", "moving parts")
+                    )
+                )
+            ):
+                continue
 
         raw_inv = data.get("inventory")
         if raw_inv is None or raw_inv == "":
@@ -676,12 +711,13 @@ def parse_flipkart_html(page_html: str) -> dict[str, Product]:
         title = str(titles.get("title") or "").strip()
         super_title = str(titles.get("superTitle") or "").strip()
         subtitle = str(titles.get("subtitle") or "").strip()
-        if not raw_id or not title or not _is_hot_wheels_text(title):
+        if not raw_id or not title or not _is_target_diecast_text(f"{super_title} {title}"):
             continue
 
-        # Reject third-party clone brands (e.g. CountryLink/Arizuul) stuffing "Hot Wheels" in titles.
-        if super_title and not _is_hot_wheels_text(super_title) and "mattel" not in super_title.lower():
+        # Reject third-party clone brands (e.g. CountryLink/Arizuul/calyxia) stuffing brand names in titles.
+        if super_title and not _is_target_diecast_text(super_title) and "mattel" not in super_title.lower():
             continue
+        brand = _infer_diecast_brand(f"{super_title} {title}")
 
         display_state = str(
             (val.get("availability") or {}).get("displayState") or ""
@@ -726,7 +762,7 @@ def parse_flipkart_html(page_html: str) -> dict[str, Product]:
         products[key] = Product(
             product_id=key,
             title=title,
-            brand=super_title or "Hot Wheels",
+            brand=brand,
             price=price,
             mrp=mrp,
             url=full_url,
@@ -946,11 +982,12 @@ def parse_karzanddolls_html(
             else f"{config.KARZANDDOLLS_BASE_URL}/hot-wheels/mainlines"
         )
 
+        brand = _infer_diecast_brand(f"{category_path} {sname} {title}")
         key = f"karzanddolls:{raw_id}"
         products[key] = Product(
             product_id=key,
             title=title,
-            brand="Hot Wheels",
+            brand=brand,
             price=price,
             mrp=mrp,
             url=url,
@@ -1048,11 +1085,12 @@ def parse_redliner_html(page_html: str) -> tuple[dict[str, Product], int]:
         price_m = re.search(r"(?:Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)", price_block, re.I)
         price = _clean_price(price_m.group(1)) if price_m else ""
 
+        brand = _infer_diecast_brand(f"{category} {title}")
         key = f"redliner:{listing_id}"
         products[key] = Product(
             product_id=key,
             title=title,
-            brand="Hot Wheels",
+            brand=brand,
             price=price,
             mrp=price,
             url=url,
@@ -1160,19 +1198,26 @@ def parse_circle_payload(items: list[dict[str, Any]]) -> dict[str, Product]:
             if isinstance(raw_models, str) and raw_models.strip():
                 included_models = _normalize_space(raw_models)
 
+        series_str = " | ".join(series_tokens)
+        cat_id = item.get("category_id")
+        if cat_id is not None and cat_id != config.CIRCLE_HOT_WHEELS_CATEGORY_ID:
+            if not _is_target_diecast_text(f"{title} {series_str}"):
+                continue
+        brand = _infer_diecast_brand(f"{title} {series_str}")
+
         url_key = str(item.get("product_url_key") or raw_id).strip()
         key = f"circle:{raw_id}"
         products[key] = Product(
             product_id=key,
             title=title,
-            brand="Hot Wheels",
+            brand=brand,
             price=price,
             mrp=mrp,
             url=f"https://www.circlestore.in/product/{quote(url_key, safe='-_')}",
             in_stock=in_stock,
             stock_qty=None,
             store="Circle",
-            series=" | ".join(series_tokens),
+            series=series_str,
             pack_count=pack_count,
             included_models=included_models,
             condition=str(item.get("condition") or "").strip(),
@@ -1204,7 +1249,7 @@ def fetch_circle_products() -> dict[str, Product]:
     """Fetch active Hot Wheels listings concurrently from Circle (circlestore.in)."""
     select_cols = (
         "id,name,price,original_price,condition,product_status,product_display,"
-        "product_url_key,attributes,specifications,dynamic_data"
+        "category_id,product_url_key,attributes,specifications,dynamic_data"
     )
     queries = (
         {
@@ -1230,11 +1275,21 @@ def fetch_circle_products() -> dict[str, Product]:
             "select": select_cols,
             "product_status": "eq.Active",
             "product_display": "eq.Y",
-            "category_id": f"neq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
-            "or": "(name.ilike.*hot wheel*,name.ilike.*hotwheel*)",
+            "category_id": f"eq.{config.CIRCLE_DIECAST_CATEGORY_ID}",
+            "or": "(name.ilike.*majorette*,name.ilike.*matchbox*,name.ilike.*cca*,name.ilike.*cool chic*)",
             "price": f"lte.{config.MRP_10PACK}",
             "order": "updated_at.desc.nullslast",
-            "limit": "100",
+            "limit": "300",
+        },
+        {
+            "select": select_cols,
+            "product_status": "eq.Active",
+            "product_display": "eq.Y",
+            "category_id": f"neq.{config.CIRCLE_HOT_WHEELS_CATEGORY_ID}",
+            "or": "(name.ilike.*hot wheel*,name.ilike.*hotwheel*,name.ilike.*majorette*,name.ilike.*matchbox*)",
+            "price": f"lte.{config.MRP_10PACK}",
+            "order": "updated_at.desc.nullslast",
+            "limit": "150",
         },
     )
 

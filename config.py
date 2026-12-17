@@ -45,6 +45,9 @@ BLINKIT_SEARCH_QUERIES = (
     "hotwheels",
     "hot wheels car",
     "hot wheels 5 pack",
+    "majorette",
+    "matchbox car",
+    "cca diecast",
 )
 BLINKIT_MAX_PAGES = 2
 FLIPKART_SEARCH_URLS = (
@@ -57,6 +60,9 @@ FLIPKART_SEARCH_URLS = (
     "https://www.flipkart.com/search?q=hot+wheels+premium&sort=price_asc",
     "https://www.flipkart.com/search?q=hot+wheels+5+pack&sort=price_asc",
     "https://www.flipkart.com/search?q=hot+wheels&p%5B%5D=facets.price_range.from%3DMin&p%5B%5D=facets.price_range.to%3D300",
+    "https://www.flipkart.com/search?q=majorette+diecast+car&p%5B%5D=facets.brand%255B%255D%3DMajorette&sort=price_asc",
+    "https://www.flipkart.com/search?q=matchbox+diecast+car&p%5B%5D=facets.brand%255B%255D%3DMatchbox&sort=price_asc",
+    "https://www.flipkart.com/search?q=cca+diecast+car&sort=price_asc",
 )
 AMAZON_SEARCH_URLS = (
     "https://www.amazon.in/s?k=hot+wheels",
@@ -75,6 +81,15 @@ KARZANDDOLLS_CATEGORY_PATHS = (
     "/hot-wheels/gift-pack",
     "/hot-wheels/character-cars",
     "/hot-wheels/disney-cars",
+    "/majorette/majorette-basic-cars",
+    "/majorette/majorette-premium-cars",
+    "/majorette/majorette-giftset",
+    "/majorette/majorette-transport",
+    "/matchbox/matchbox-basic-cars",
+    "/matchbox/matchbox-moving-parts",
+    "/matchbox/matchbox-superfast",
+    "/matchbox/matchbox-convoys",
+    "/matchbox/matchbox-working-rigs",
 )
 
 REDLINER_BROWSE_URL = "https://redliner.in/browse.php"
@@ -87,14 +102,22 @@ REDLINER_CATEGORIES = (
     "hw-dual-pack",
     "treasure-hunt",
     "super-treasure-hunt",
+    "majorette",
+    "matchbox",
+    "cca",
 )
 REDLINER_MAX_PAGES = 12
 
 CIRCLE_API_URL = "https://circleapi.circlestore.in/rest/v1/products_unified"
 CIRCLE_PUBLIC_KEY = "sb_publishable_30W0gBBZy5F_DYBuNTiXFQ_NjkZGIKL"
 CIRCLE_HOT_WHEELS_CATEGORY_ID = 140
+CIRCLE_DIECAST_CATEGORY_ID = 134
 CIRCLE_LOW_PRICE_LIMIT = 500
 CIRCLE_HIGH_PRICE_LIMIT = 400
+
+# Optional diecast brand filter: empty tuple () monitors all supported brands.
+# Valid canonical brands: "hotwheels", "majorette", "matchbox", "cca"
+ENABLED_BRANDS: tuple[str, ...] = ()
 
 # Partial/search-ranked marketplaces can rotate items off page 1 between polls;
 # wait this many consecutive missing polls before marking an item out of stock.
@@ -121,10 +144,27 @@ MRP_F1_10PACK = 2000
 MRP_SILVER_6PACK_BOX = 2000
 MAX_BUNDLE_CAR_COUNT = 10
 
+# Majorette, Matchbox, and CCA rounded Indian MRP caps
+MRP_MAJORETTE_BASIC = 200
+MRP_MAJORETTE_PREMIUM = 450
+MRP_MAJORETTE_DELUXE = 650
+MRP_MAJORETTE_TRANSPORTER = 900
+MRP_MAJORETTE_5PACK = 1800
+
+MRP_MATCHBOX_BASIC = 180
+MRP_MATCHBOX_MOVING_PARTS = 400
+MRP_MATCHBOX_COLLECTORS = 650
+MRP_MATCHBOX_8PACK = 1440
+
+MRP_CCA_BASIC = 400
+MRP_CCA_ACRYLIC = 650
+
 # Listing targets: (CatId, SubCatId, BrandId, Label)
 # Note: CatId="5", SubCatId="" (0/0/113) is a superset of CatId="5", SubCatId="94" (5/94/113).
 LISTING_TARGETS = [
     ("5", "", "113", "Hot Wheels (0/0/113)"),
+    ("5", "", "1335", "Majorette (0/0/1335)"),
+    ("5", "", "161", "Matchbox (0/0/161)"),
 ]
 
 PAGE_SIZE = 20

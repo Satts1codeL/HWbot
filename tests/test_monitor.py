@@ -890,8 +890,101 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
             self.assertNotIn("stores", settings)
             _, _ = monitor.apply_telegram_command("/tiers all", settings)
             self.assertNotIn("tiers", settings)
+            _, _ = monitor.apply_telegram_command("/brands majorette,cca", settings)
+            self.assertEqual(settings["brands"], ["majorette", "cca"])
+            _, _ = monitor.apply_telegram_command("/brands all", settings)
+            self.assertNotIn("brands", settings)
             _, _ = monitor.apply_telegram_command("/resume", settings)
             self.assertFalse(settings["paused"])
+
+    def test_majorette_matchbox_cca_parsing_mrp_and_brand_filter(self) -> None:
+        # 1. Circle Die Cast Models category drops non-diecast substring false matches ("Meccanico")
+        circle_items = [
+            {
+                "id": "m1",
+                "name": "Emporio Armani Meccanico Skeleton Watch",
+                "category_id": config.CIRCLE_DIECAST_CATEGORY_ID,
+                "price": 180,
+                "original_price": 180,
+                "product_status": "Active",
+                "product_display": "Y",
+                "product_url_key": "watch",
+            },
+            {
+                "id": "m2",
+                "name": "Majorette Mercedes-AMG A 35 Die-Cast Car",
+                "category_id": config.CIRCLE_DIECAST_CATEGORY_ID,
+                "price": 399,
+                "original_price": 399,
+                "product_status": "Active",
+                "product_display": "Y",
+                "product_url_key": "maj-a35",
+            },
+        ]
+        parsed_circle = scraper.parse_circle_payload(circle_items)
+        self.assertEqual(set(parsed_circle.keys()), {"circle:m2"})
+        self.assertEqual(parsed_circle["circle:m2"].brand, "Majorette")
+
+        # 2. Brand-specific MRP rules
+        mj_basic = scraper.Product("1", "FIAT 500 ICON YELLOW", "Majorette", "185", "199", "u", True, None, "Karz and Dolls", "MAJORETTE BASIC CAR")
+        mj_deluxe = scraper.Product("2", "BMW 2002 TURBO", "Majorette", "549", "649", "u", True, None, "Karz and Dolls", "MAJORETTE BMW EDITION")
+        mj_5pack = scraper.Product("3", "LAMBORGHINI 5 PIECES GIFTPACK", "Majorette", "1449", "1699", "u", True, None, "Karz and Dolls", "majorette giftset")
+        mbx_basic = scraper.Product("4", "Matchbox 1968 Ford Mustang Fastback", "Matchbox", "179", "179", "u", True, 1, "Redliner", "matchbox")
+        mbx_mp = scraper.Product("5", "Matchbox Ford GT40 with functioning hood", "Matchbox", "399", "399", "u", True, 1, "FirstCry")
+        cca_basic = scraper.Product("6", "CCA Bentley flying spur", "CCA", "329", "329", "u", True, 1, "Redliner", "cca")
+        cca_acrylic = scraper.Product("7", "CCA Acrylic Case BMW M4 GT3", "CCA", "549", "549", "u", True, 1, "Redliner", "cca")
+        cca_scalp = scraper.Product("8", "CCA Bentley flying spur", "CCA", "750", "329", "u", True, 1, "Circle", "CCA")
+
+        for p in (mj_basic, mj_deluxe, mj_5pack, mbx_basic, mbx_mp, cca_basic, cca_acrylic):
+            with self.subTest(pid=p.product_id, title=p.title):
+                self.assertTrue(monitor.passes_product_filters(p))
+        self.assertFalse(monitor.passes_product_filters(cca_scalp))
+
+        # 3. Brand filter isolates selected brands cleanly
+        self.assertEqual(monitor._resolve_target_brands("hw,mj,mbx,cca"), ("hotwheels", "majorette", "matchbox", "cca"))
+        self.assertTrue(monitor.passes_product_filters(cca_acrylic, allowed_brands=("cca",)))
+        self.assertFalse(monitor.passes_product_filters(mbx_basic, allowed_brands=("cca",)))
+
+        # 4. Blinkit drops literal wooden matchboxes (e.g. Homelites/Cycle sticks)
+        blinkit_payload = {
+            "response": {
+                "snippets": [
+                    {
+                        "data": {
+                            "product_id": "103786",
+                            "name": {"text": "Big Matchbox by Homelites"},
+                            "brand_name": {"text": "Homelites"},
+                            "inventory": 10,
+                            "is_sold_out": False,
+                            "normal_price": {"text": "₹10"},
+                        }
+                    },
+                    {
+                        "data": {
+                            "product_id": "730251",
+                            "name": {"text": "PureSprk Large Matchbox (215 sticks) by Cycle"},
+                            "brand_name": {"text": "Cycle"},
+                            "inventory": 2,
+                            "is_sold_out": False,
+                            "normal_price": {"text": "₹10"},
+                        }
+                    },
+                    {
+                        "data": {
+                            "product_id": "888001",
+                            "name": {"text": "Matchbox 1968 Ford Mustang Die-Cast Car"},
+                            "brand_name": {"text": "Matchbox"},
+                            "inventory": 3,
+                            "is_sold_out": False,
+                            "normal_price": {"text": "₹179"},
+                            "mrp": {"text": "₹179"},
+                        }
+                    },
+                ]
+            }
+        }
+        blinkit_prods, _ = scraper.parse_blinkit_payload(blinkit_payload)
+        self.assertEqual(set(blinkit_prods.keys()), {"blinkit:888001"})
 
 
 if __name__ == "__main__":

@@ -64,6 +64,7 @@ _PACK_COUNT_PATTERNS = (
     re.compile(r"\b(\d+)\s*-?\s*car\s+(?:gift\s+|box\s+)?(?:pack|set)\b", re.IGNORECASE),
     re.compile(r"\bgift\s+pack\s+(\d+)\s*car\b", re.IGNORECASE),
     re.compile(r"\b(\d+)\s+pcs?\b", re.IGNORECASE),
+    re.compile(r"\b(\d+)\s+pieces?\b", re.IGNORECASE),
 )
 _SILVER_SERIES_PATTERN = _compile_keyword_pattern(
     [
@@ -190,8 +191,62 @@ def _detect_pack_count(product: Product) -> int | None:
     return None
 
 
+_MAJORETTE_TRANSPORTER_PATTERN = _compile_keyword_pattern(
+    ["transporter", "city transporter", "transport", "wagon trailer"]
+)
+_MAJORETTE_DELUXE_PATTERN = _compile_keyword_pattern(
+    ["deluxe", "dtm", "bmw edition", "black edition", "display case", "with display", "collections", "tune ups"]
+)
+_MAJORETTE_PREMIUM_PATTERN = _compile_keyword_pattern(
+    ["premium", "racing", "showroom", "vintage", "jdm legends"]
+)
+_MATCHBOX_COLLECTORS_PATTERN = _compile_keyword_pattern(
+    ["collectors", "collector", "working rigs", "adventure pack", "convoys", "convoy", "superfast"]
+)
+_MATCHBOX_MOVING_PARTS_PATTERN = _compile_keyword_pattern(
+    ["moving parts", "functioning hood", "functioning body", "opening parts"]
+)
+_CCA_ACRYLIC_PATTERN = _compile_keyword_pattern(
+    ["acrylic case", "with case", "display case"]
+)
+
+
+def normalize_brand_key(raw_brand: str) -> str:
+    lowered = (raw_brand or "").lower()
+    if "majorette" in lowered:
+        return "majorette"
+    if "matchbox" in lowered or "match box" in lowered:
+        return "matchbox"
+    if re.search(r"(?<![a-z0-9])(?:cca|cool\s*chic)(?![a-z0-9])", lowered):
+        return "cca"
+    return "hotwheels"
+
+
 def _detect_unit_mrp_cap(product: Product) -> int:
     haystack = f"{product.title} {product.series}".strip()
+    brand_key = normalize_brand_key(product.brand)
+
+    if brand_key == "majorette":
+        if _MAJORETTE_TRANSPORTER_PATTERN.search(haystack):
+            return config.MRP_MAJORETTE_TRANSPORTER
+        if _MAJORETTE_DELUXE_PATTERN.search(haystack):
+            return config.MRP_MAJORETTE_DELUXE
+        if _MAJORETTE_PREMIUM_PATTERN.search(haystack):
+            return config.MRP_MAJORETTE_PREMIUM
+        return config.MRP_MAJORETTE_BASIC
+
+    if brand_key == "matchbox":
+        if _MATCHBOX_COLLECTORS_PATTERN.search(haystack):
+            return config.MRP_MATCHBOX_COLLECTORS
+        if _MATCHBOX_MOVING_PARTS_PATTERN.search(haystack):
+            return config.MRP_MATCHBOX_MOVING_PARTS
+        return config.MRP_MATCHBOX_BASIC
+
+    if brand_key == "cca":
+        if _CCA_ACRYLIC_PATTERN.search(haystack):
+            return config.MRP_CCA_ACRYLIC
+        return config.MRP_CCA_BASIC
+
     if _TEAM_TRANSPORT_PATTERN.search(haystack):
         return config.MRP_TEAM_TRANSPORT
     is_f1 = bool(_F1_PATTERN.search(haystack))
@@ -205,7 +260,7 @@ def _detect_unit_mrp_cap(product: Product) -> int:
 
 
 def detect_product_tier(product: Product) -> str:
-    """Classify a product into a canonical Hot Wheels tier."""
+    """Classify a product into a canonical diecast tier."""
     pack_count = _detect_pack_count(product)
     haystack = f"{product.title} {product.series}".strip()
     if (
@@ -215,7 +270,27 @@ def detect_product_tier(product: Product) -> str:
     ):
         return "pack"
 
+    brand_key = normalize_brand_key(product.brand)
     unit_cap = _detect_unit_mrp_cap(product)
+    if brand_key == "majorette":
+        if unit_cap >= config.MRP_MAJORETTE_TRANSPORTER:
+            return "team-transport"
+        if unit_cap >= config.MRP_MAJORETTE_DELUXE:
+            return "premium"
+        if unit_cap >= config.MRP_MAJORETTE_PREMIUM:
+            return "silver"
+        return "mainline"
+    if brand_key == "matchbox":
+        if unit_cap >= config.MRP_MATCHBOX_COLLECTORS:
+            return "premium"
+        if unit_cap >= config.MRP_MATCHBOX_MOVING_PARTS:
+            return "silver"
+        return "mainline"
+    if brand_key == "cca":
+        if unit_cap >= config.MRP_CCA_ACRYLIC:
+            return "premium"
+        return "silver"
+
     if unit_cap >= config.MRP_TEAM_TRANSPORT:
         return "team-transport"
     if unit_cap >= config.MRP_PREMIUM_SINGLE:
@@ -226,7 +301,7 @@ def detect_product_tier(product: Product) -> str:
 
 
 def passes_mrp_filter(product: Product) -> bool:
-    """Return True if product price is at or below its Hot Wheels sub-brand MRP cap."""
+    """Return True if product price is at or below its brand/sub-brand MRP cap."""
     if not getattr(config, "ENFORCE_MRP_FILTER", True):
         return True
 
@@ -241,6 +316,7 @@ def passes_mrp_filter(product: Product) -> bool:
     if mrp is not None and mrp > 0 and price > mrp + 1:
         return False
 
+    brand_key = normalize_brand_key(product.brand)
     unit_cap = _detect_unit_mrp_cap(product)
     pack_count = _detect_pack_count(product)
     haystack = f"{product.title} {product.series}".strip()
@@ -251,19 +327,23 @@ def passes_mrp_filter(product: Product) -> bool:
         if pack_count == 1:
             max_allowed = unit_cap
         elif pack_count == 2:
-            if unit_cap >= config.MRP_PREMIUM_SINGLE:
+            if brand_key == "hotwheels" and unit_cap >= config.MRP_PREMIUM_SINGLE:
                 max_allowed = max(2 * unit_cap, config.MRP_CAR_CULTURE_2PACK)
             else:
                 max_allowed = 2 * unit_cap
         elif pack_count == 5:
-            if unit_cap >= config.MRP_PREMIUM_SINGLE:
+            if brand_key == "majorette":
+                max_allowed = config.MRP_MAJORETTE_5PACK
+            elif brand_key == "hotwheels" and unit_cap >= config.MRP_PREMIUM_SINGLE:
                 max_allowed = config.MRP_PREMIUM_5PACK
-            elif unit_cap == config.MRP_SILVER_SINGLE:
+            elif brand_key == "hotwheels" and unit_cap == config.MRP_SILVER_SINGLE:
                 max_allowed = config.MRP_SILVER_5PACK
             else:
                 max_allowed = config.MRP_5PACK
-        elif pack_count == 6 and unit_cap == config.MRP_SILVER_SINGLE:
+        elif pack_count == 6 and brand_key == "hotwheels" and unit_cap == config.MRP_SILVER_SINGLE:
             max_allowed = config.MRP_SILVER_6PACK_BOX
+        elif pack_count == 8 and brand_key == "matchbox":
+            max_allowed = config.MRP_MATCHBOX_8PACK
         elif pack_count == 10:
             max_allowed = (
                 config.MRP_F1_10PACK if _F1_PATTERN.search(haystack) else config.MRP_10PACK
@@ -328,12 +408,18 @@ def _bundle_has_fantasy(product: Product) -> bool:
 def passes_product_filters(
     product: Product,
     allowed_tiers: tuple[str, ...] | None = None,
+    allowed_brands: tuple[str, ...] | None = None,
 ) -> bool:
-    """Return True if product passes exclude, tier, car-brand/bundle, and MRP filters."""
+    """Return True if product passes exclude, brand, tier, car-brand/bundle, and MRP filters."""
     filter_text = f"{product.title} {product.included_models}".strip()
     if is_excluded(filter_text):
         return False
     if not passes_mrp_filter(product):
+        return False
+    target_brands = (
+        getattr(config, "ENABLED_BRANDS", ()) if allowed_brands is None else allowed_brands
+    )
+    if target_brands and normalize_brand_key(product.brand) not in target_brands:
         return False
     target_tiers = (
         getattr(config, "ENABLED_TIERS", ()) if allowed_tiers is None else allowed_tiers
@@ -485,6 +571,39 @@ def _product_sort_key(product: Product, priority: bool, sort_mode: str) -> tuple
     return (not priority, product.store, product.title)
 
 
+_CANONICAL_BRANDS = {
+    "hotwheels": "hotwheels",
+    "hot wheels": "hotwheels",
+    "hw": "hotwheels",
+    "majorette": "majorette",
+    "mj": "majorette",
+    "matchbox": "matchbox",
+    "match box": "matchbox",
+    "mbx": "matchbox",
+    "cca": "cca",
+    "cool chic": "cca",
+    "cool chic auto": "cca",
+}
+
+
+def _resolve_target_brands(raw_brands: str) -> tuple[str, ...]:
+    if not raw_brands.strip():
+        return tuple(getattr(config, "ENABLED_BRANDS", ()))
+    resolved: list[str] = []
+    for part in raw_brands.split(","):
+        key = part.strip().lower()
+        if not key:
+            continue
+        if key == "all":
+            return ()
+        canonical = _CANONICAL_BRANDS.get(key)
+        if canonical is None:
+            raise ValueError(f"Unknown brand name: {part.strip()!r}")
+        if canonical not in resolved:
+            resolved.append(canonical)
+    return tuple(resolved)
+
+
 def _resolve_target_tiers(raw_tiers: str) -> tuple[str, ...]:
     if not raw_tiers.strip():
         return tuple(getattr(config, "ENABLED_TIERS", ()))
@@ -508,6 +627,7 @@ def evaluate_alerts(
     previous_state: dict[str, dict[str, Any]],
     allowed_tiers: tuple[str, ...] | None = None,
     sort_by: str | None = None,
+    allowed_brands: tuple[str, ...] | None = None,
 ) -> tuple[list[AlertEvent], int, int]:
     """Compare live products against previous state and build AlertEvents."""
     alerts: list[AlertEvent] = []
@@ -517,7 +637,9 @@ def evaluate_alerts(
 
     for pid in sorted(live_products.keys()):
         product = live_products[pid]
-        if not passes_product_filters(product, allowed_tiers=allowed_tiers):
+        if not passes_product_filters(
+            product, allowed_tiers=allowed_tiers, allowed_brands=allowed_brands
+        ):
             excluded_count += 1
             continue
         passed_count += 1
@@ -584,7 +706,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--tiers",
         type=str,
         default="",
-        help="Comma-separated Hot Wheels tiers to alert on: mainline,silver,premium,team-transport,pack (default: all).",
+        help="Comma-separated diecast tiers to alert on: mainline,silver,premium,team-transport,pack (default: all).",
+    )
+    parser.add_argument(
+        "--brands",
+        type=str,
+        default="",
+        help="Comma-separated diecast brands to alert on: hotwheels,majorette,matchbox,cca (default: all).",
     )
     parser.add_argument(
         "--sort",
@@ -663,8 +791,9 @@ def save_bot_settings(settings_file: Path, settings: dict[str, Any]) -> None:
 
 
 _TELEGRAM_BOT_COMMANDS = [
-    {"command": "status", "description": "Show active websites, tiers, sort & status"},
+    {"command": "status", "description": "Show active websites, brands, tiers, sort & status"},
     {"command": "stores", "description": "Filter websites (e.g. /stores circle,redliner or all)"},
+    {"command": "brands", "description": "Filter brands (hotwheels,majorette,matchbox,cca,all)"},
     {"command": "tiers", "description": "Filter tiers (mainline,silver,premium,team-transport,pack,all)"},
     {"command": "sort", "description": "Sort order (priority, price, store, tier, discount)"},
     {"command": "digest", "description": "Send current in-stock summary now"},
@@ -676,14 +805,17 @@ _TELEGRAM_BOT_COMMANDS = [
 
 def _format_bot_status(settings: dict[str, Any]) -> str:
     stores = settings.get("stores") or list(config.ENABLED_STORES)
+    brands = settings.get("brands") or []
     tiers = settings.get("tiers") or []
     sort_mode = settings.get("sort") or getattr(config, "DEFAULT_ALERT_SORT", "priority")
     paused = bool(settings.get("paused", False))
+    brand_label = ", ".join(brands) if brands else "all"
     tier_label = ", ".join(tiers) if tiers else "all"
     state_label = "⏸️ PAUSED" if paused else "▶️ RUNNING"
     return (
         f"<b>🤖 HWbot Settings ({state_label})</b>\n"
         f"🏬 <b>Websites:</b> {', '.join(stores)}\n"
+        f"🏎️ <b>Brands:</b> {brand_label}\n"
         f"🏷️ <b>Tiers:</b> {tier_label}\n"
         f"↕️ <b>Sort:</b> {sort_mode}"
     )
@@ -695,6 +827,7 @@ def _format_bot_help(settings: dict[str, Any]) -> str:
         "<b>Commands:</b>\n"
         "• <code>/stores circle,redliner</code> (or <code>all</code>)\n"
         "  Valid: FirstCry, Blinkit, Karz and Dolls (knd), Redliner, Circle, Flipkart\n"
+        "• <code>/brands hotwheels,majorette,matchbox,cca</code> (or <code>all</code>)\n"
         "• <code>/tiers mainline,premium</code> (or <code>all</code>)\n"
         "  Valid: mainline, silver, premium, team-transport, pack, all\n"
         "• <code>/sort price</code>\n"
@@ -746,6 +879,27 @@ def apply_telegram_command(
             )
         settings["stores"] = resolved
         return "✅ Updated websites.\n" + _format_bot_status(settings), False
+
+    if cmd_token == "/brands":
+        if not arg_text:
+            active_brands = settings.get("brands") or []
+            return (
+                "Usage: <code>/brands hotwheels,majorette</code> or <code>/brands all</code>\n"
+                f"Active: {', '.join(active_brands) if active_brands else 'all'}",
+                False,
+            )
+        try:
+            resolved_brands = list(_resolve_target_brands(arg_text))
+        except ValueError as exc:
+            return (
+                f"❌ {exc}\nValid: hotwheels, majorette, matchbox, cca, all",
+                False,
+            )
+        if resolved_brands:
+            settings["brands"] = resolved_brands
+        else:
+            settings.pop("brands", None)
+        return "✅ Updated brands.\n" + _format_bot_status(settings), False
 
     if cmd_token == "/tiers":
         if not arg_text:
@@ -949,6 +1103,7 @@ def filter_passing_in_stock(
     live_products: dict[str, Product],
     allowed_tiers: tuple[str, ...] | None = None,
     sort_by: str | None = None,
+    allowed_brands: tuple[str, ...] | None = None,
 ) -> tuple[list[Product], dict[str, bool]]:
     """Return passing in-stock products and their priority flags."""
     passing: list[Product] = []
@@ -957,7 +1112,9 @@ def filter_passing_in_stock(
         product = live_products[pid]
         if not product.in_stock:
             continue
-        if not passes_product_filters(product, allowed_tiers=allowed_tiers):
+        if not passes_product_filters(
+            product, allowed_tiers=allowed_tiers, allowed_brands=allowed_brands
+        ):
             continue
         passing.append(product)
         priority_map[pid] = is_priority(product.title)
@@ -1088,6 +1245,13 @@ def _run_once(
     else:
         target_tiers = tuple(getattr(config, "ENABLED_TIERS", ()))
 
+    if getattr(args, "brands", "").strip():
+        target_brands = _resolve_target_brands(args.brands)
+    elif isinstance(bot_settings.get("brands"), list):
+        target_brands = tuple(str(b) for b in bot_settings["brands"])
+    else:
+        target_brands = tuple(getattr(config, "ENABLED_BRANDS", ()))
+
     cli_sort = getattr(args, "sort", None)
     if cli_sort:
         sort_mode = cli_sort
@@ -1158,6 +1322,7 @@ def _run_once(
             {},
             allowed_tiers=target_tiers,
             sort_by=sort_mode,
+            allowed_brands=target_brands,
         )
         priority_count = sum(1 for a in alerts if a.priority)
         logger.info(
@@ -1177,6 +1342,7 @@ def _run_once(
                 live_products,
                 allowed_tiers=target_tiers,
                 sort_by=sort_mode,
+                allowed_brands=target_brands,
             )
             save_digest_timestamp(
                 digest_state_file,
@@ -1210,6 +1376,7 @@ def _run_once(
         previous_state,
         allowed_tiers=target_tiers,
         sort_by=sort_mode,
+        allowed_brands=target_brands,
     )
     priority_count = sum(1 for a in alerts if a.priority)
     logger.info(
@@ -1224,6 +1391,7 @@ def _run_once(
         monitored_products,
         allowed_tiers=target_tiers,
         sort_by=sort_mode,
+        allowed_brands=target_brands,
     )
     stock_changed = has_stock_changed_since_digest(
         digest_state_file,
