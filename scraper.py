@@ -8,6 +8,8 @@ import html
 import json
 import logging
 import re
+import shutil
+import subprocess
 import time
 from typing import Any
 from urllib.parse import quote, quote_plus
@@ -492,6 +494,77 @@ def parse_blinkit_payload(payload: dict[str, Any]) -> tuple[dict[str, Product], 
     return products, next_url
 
 
+def _post_blinkit_via_curl(
+    url: str,
+    lat: str,
+    lon: str,
+    proxy: str | None = None,
+) -> dict[str, Any] | None:
+    """Fallback to system curl when Cloudflare blocks Python requests TLS fingerprint."""
+    curl_bin = shutil.which("curl") or shutil.which("curl.exe")
+    if not curl_bin:
+        return None
+
+    cmd = [
+        curl_bin,
+        "-sS",
+        "--max-time",
+        str(config.REQUEST_TIMEOUT_SECONDS),
+        "-w",
+        "\n%{http_code}",
+        "-X",
+        "POST",
+        url,
+        "-H",
+        f"User-Agent: {_BROWSER_UA}",
+        "-H",
+        "Accept: application/json, text/plain, */*",
+        "-H",
+        "Accept-Language: en-IN,en;q=0.9",
+        "-H",
+        "Origin: https://blinkit.com",
+        "-H",
+        "Referer: https://blinkit.com/",
+        "-H",
+        f"lat: {str(lat).strip()}",
+        "-H",
+        f"lon: {str(lon).strip()}",
+        "-H",
+        "app_client: consumer_web",
+        "-H",
+        "Content-Type: application/json",
+        "-d",
+        "{}",
+    ]
+    if proxy:
+        cmd.extend(["--proxy", proxy.strip()])
+
+    try:
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=config.REQUEST_TIMEOUT_SECONDS + 5,
+        )
+    except Exception as exc:
+        logger.debug("[Blinkit] curl fallback failed: %s", exc)
+        return None
+
+    if res.returncode != 0 or "\n" not in res.stdout:
+        return None
+    body, status_str = res.stdout.rsplit("\n", 1)
+    if status_str.strip() != "200":
+        logger.debug("[Blinkit] curl fallback HTTP %s", status_str.strip())
+        return None
+    try:
+        data = json.loads(body)
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
 def fetch_blinkit_products(
     lat: str,
     lon: str,
@@ -515,10 +588,11 @@ def fetch_blinkit_products(
 
     queries = getattr(config, "BLINKIT_SEARCH_QUERIES", ("hot wheels",))
     products: dict[str, Product] = {}
+    use_curl = False
 
     for q_idx, query in enumerate(queries):
         if q_idx > 0:
-            time.sleep(0.2)
+            time.sleep(0.1)
         url: str | None = (
             f"https://blinkit.com/v1/layout/search?q={quote_plus(query)}&search_type=type_to_search"
             if queries != ("hot wheels",)
@@ -527,14 +601,29 @@ def fetch_blinkit_products(
         for page in range(1, config.BLINKIT_MAX_PAGES + 1):
             if not url:
                 break
-            resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
-            if resp.status_code == 403 and not proxy:
-                raise RuntimeError(
-                    "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
-                    "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
-                )
-            resp.raise_for_status()
-            page_products, next_url = parse_blinkit_payload(resp.json())
+            payload: dict[str, Any] | None = None
+            if not use_curl:
+                resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
+                if resp.status_code == 403:
+                    payload = _post_blinkit_via_curl(url, lat=lat, lon=lon, proxy=proxy)
+                    if payload is not None:
+                        use_curl = True
+                    else:
+                        if not proxy:
+                            raise RuntimeError(
+                                "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
+                                "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
+                            )
+                        resp.raise_for_status()
+                else:
+                    resp.raise_for_status()
+                    payload = resp.json()
+            else:
+                payload = _post_blinkit_via_curl(url, lat=lat, lon=lon, proxy=proxy)
+                if payload is None:
+                    raise RuntimeError("Blinkit curl fallback failed on pagination")
+
+            page_products, next_url = parse_blinkit_payload(payload or {})
             for pid, prod in page_products.items():
                 existing = products.get(pid)
                 if existing is None or (prod.in_stock and not existing.in_stock):
@@ -543,7 +632,7 @@ def fetch_blinkit_products(
             if not page_products or not next_url:
                 break
             url = next_url if next_url.startswith("http") else f"https://blinkit.com{next_url}"
-            time.sleep(0.2)
+            time.sleep(0.1)
 
     return products
 

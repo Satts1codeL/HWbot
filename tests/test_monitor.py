@@ -149,9 +149,12 @@ class BlinkitScraperTests(unittest.TestCase):
         self.assertEqual(p.store, "Blinkit")
         self.assertEqual(next_url, "/v1/layout/search?offset=12")
 
+    @patch("scraper._post_blinkit_via_curl", return_value=None)
     @patch("scraper._create_http_session")
     def test_fetch_blinkit_products_applies_proxy_and_403_message(
-        self, mock_session_factory: MagicMock
+        self,
+        mock_session_factory: MagicMock,
+        _mock_curl: MagicMock,
     ) -> None:
         session = MagicMock()
         session.headers = {}
@@ -796,6 +799,99 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
             [p.store for p in in_stock_store],
             ["Circle", "Flipkart", "Karz and Dolls", "Karz and Dolls", "Redliner"],
         )
+
+    @patch("scraper._post_blinkit_via_curl")
+    @patch("scraper._create_http_session")
+    def test_blinkit_falls_back_to_curl_when_requests_returns_403(
+        self,
+        mock_session_factory: MagicMock,
+        mock_curl: MagicMock,
+    ) -> None:
+        session = MagicMock()
+        session.headers = {}
+        resp = MagicMock()
+        resp.status_code = 403
+        session.post.return_value = resp
+        mock_session_factory.return_value = session
+        mock_curl.return_value = {
+            "response": {
+                "snippets": [
+                    {
+                        "data": {
+                            "product_id": "1413904",
+                            "name": {"text": "Hot Wheels Porsche 911 GT3"},
+                            "brand_name": {"text": "Hot Wheels"},
+                            "inventory": 2,
+                            "is_sold_out": False,
+                            "product_state": "available",
+                            "normal_price": {"text": "₹179"},
+                            "mrp": {"text": "₹179"},
+                        }
+                    }
+                ]
+            }
+        }
+        prods = scraper.fetch_blinkit_products("22.4676", "88.4260")
+        self.assertEqual(set(prods.keys()), {"blinkit:1413904"})
+        self.assertTrue(prods["blinkit:1413904"].in_stock)
+
+    @patch("notifier.requests.Session.get")
+    def test_telegram_commands_update_settings_and_ignore_other_chats(
+        self, mock_get: MagicMock
+    ) -> None:
+        upd_resp = MagicMock()
+        upd_resp.status_code = 200
+        upd_resp.json.return_value = {
+            "ok": True,
+            "result": [
+                {
+                    "update_id": 100,
+                    "message": {"chat": {"id": 999999}, "text": "/stores firstcry"},
+                },
+                {
+                    "update_id": 101,
+                    "message": {"chat": {"id": 12345}, "text": "/stores circle,redliner"},
+                },
+                {
+                    "update_id": 102,
+                    "message": {"chat": {"id": 12345}, "text": "/tiers mainline,premium"},
+                },
+                {
+                    "update_id": 103,
+                    "message": {"chat": {"id": 12345}, "text": "/sort price"},
+                },
+                {
+                    "update_id": 104,
+                    "message": {"chat": {"id": 12345}, "text": "/digest"},
+                },
+            ],
+        }
+        mock_get.return_value = upd_resp
+
+        notifier = TelegramNotifier("tok", "12345")
+        with TemporaryDirectory() as tmpdir:
+            settings_file = Path(tmpdir) / "settings.json"
+            with patch.object(notifier, "send_html_messages") as mock_send:
+                settings, wants_digest = monitor.process_telegram_commands(
+                    notifier, settings_file
+                )
+            self.assertTrue(wants_digest)
+            self.assertEqual(settings["stores"], ["Circle", "Redliner"])
+            self.assertEqual(settings["tiers"], ["mainline", "premium"])
+            self.assertEqual(settings["sort"], "price")
+            self.assertEqual(settings["last_update_id"], 105)
+            self.assertEqual(len(mock_send.call_args.args[0]), 4)
+
+            # Verify /pause and /resume + /stores all
+            reply_pause, _ = monitor.apply_telegram_command("/pause", settings)
+            self.assertIn("paused", reply_pause.lower())
+            self.assertTrue(settings["paused"])
+            _, _ = monitor.apply_telegram_command("/stores all", settings)
+            self.assertNotIn("stores", settings)
+            _, _ = monitor.apply_telegram_command("/tiers all", settings)
+            self.assertNotIn("tiers", settings)
+            _, _ = monitor.apply_telegram_command("/resume", settings)
+            self.assertFalse(settings["paused"])
 
 
 if __name__ == "__main__":

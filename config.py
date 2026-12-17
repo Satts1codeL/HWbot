@@ -142,6 +142,7 @@ MAX_RETRIES = 2
 
 STATE_FILE = Path(__file__).resolve().parent / "data" / "seen_products.json"
 DIGEST_STATE_FILE = Path(__file__).resolve().parent / "data" / "digest_state.json"
+BOT_SETTINGS_FILE = Path(__file__).resolve().parent / "data" / "bot_settings.json"
 STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES = 30
 DIGEST_ITEMS_PER_MESSAGE = 15
 

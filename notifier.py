@@ -163,7 +163,8 @@ class TelegramNotifier:
     def __init__(self, bot_token: str, chat_id: str) -> None:
         self.bot_token = bot_token.strip()
         self.chat_id = chat_id.strip()
-        self._endpoint = f"{config.TELEGRAM_API_BASE}{self.bot_token}/sendMessage"
+        self._api_base = f"{config.TELEGRAM_API_BASE}{self.bot_token}"
+        self._endpoint = f"{self._api_base}/sendMessage"
         self._session = requests.Session()
 
     def _post_message(self, text: str, disable_web_page_preview: bool = False) -> None:
@@ -246,6 +247,65 @@ class TelegramNotifier:
                 time.sleep(config.TELEGRAM_INTER_MESSAGE_DELAY_SECONDS)
         return sent
 
+    def register_commands(self, commands: list[dict[str, str]]) -> None:
+        """Register bot slash commands in Telegram's autocomplete menu."""
+        try:
+            self._session.post(
+                f"{self._api_base}/setMyCommands",
+                json={"commands": commands},
+                timeout=min(10, config.REQUEST_TIMEOUT_SECONDS),
+            )
+        except Exception as exc:
+            logger.debug("Failed to register Telegram bot commands: %s", exc)
+
+    def get_chat_commands(
+        self, offset: int | None = None
+    ) -> tuple[list[str], int | None]:
+        """Poll recent slash commands sent by the authorized Telegram chat."""
+        params: dict[str, str | int] = {
+            "timeout": 0,
+            "allowed_updates": '["message"]',
+        }
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            resp = self._session.get(
+                f"{self._api_base}/getUpdates",
+                params=params,
+                timeout=min(10, config.REQUEST_TIMEOUT_SECONDS),
+            )
+            if resp.status_code != 200:
+                logger.debug("Telegram getUpdates HTTP %d", resp.status_code)
+                return [], offset
+            payload = resp.json()
+        except Exception as exc:
+            logger.debug("Telegram getUpdates error: %s", exc)
+            return [], offset
+
+        results = payload.get("result") if isinstance(payload, dict) else None
+        if not isinstance(results, list):
+            return [], offset
+
+        commands: list[str] = []
+        next_offset = offset
+        for upd in results:
+            if not isinstance(upd, dict):
+                continue
+            upd_id = upd.get("update_id")
+            if isinstance(upd_id, int):
+                next_offset = upd_id + 1
+            msg = upd.get("message")
+            if not isinstance(msg, dict):
+                continue
+            sender_chat_id = str((msg.get("chat") or {}).get("id") or "")
+            if sender_chat_id != self.chat_id:
+                continue
+            text = str(msg.get("text") or "").strip()
+            if text.startswith("/"):
+                commands.append(text)
+
+        return commands, next_offset
+
     def send_html_messages(
         self,
         messages: list[str],
@@ -259,3 +319,62 @@ class TelegramNotifier:
             if idx < len(messages) - 1:
                 time.sleep(config.TELEGRAM_INTER_MESSAGE_DELAY_SECONDS)
         return sent
+
+    def register_commands(self, commands: list[dict[str, str]]) -> None:
+        """Register bot slash commands in Telegram's autocomplete menu."""
+        try:
+            self._session.post(
+                f"{self._api_base}/setMyCommands",
+                json={"commands": commands},
+                timeout=min(10, config.REQUEST_TIMEOUT_SECONDS),
+            )
+        except Exception as exc:
+            logger.debug("Failed to register Telegram bot commands: %s", exc)
+
+    def get_chat_commands(
+        self, offset: int | None = None
+    ) -> tuple[list[str], int | None]:
+        """Poll recent slash commands sent by the authorized Telegram chat."""
+        params: dict[str, str | int] = {
+            "timeout": 0,
+            "allowed_updates": '["message"]',
+        }
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            resp = self._session.get(
+                f"{self._api_base}/getUpdates",
+                params=params,
+                timeout=min(10, config.REQUEST_TIMEOUT_SECONDS),
+            )
+            if resp.status_code != 200:
+                logger.debug("Telegram getUpdates HTTP %d", resp.status_code)
+                return [], offset
+            payload = resp.json()
+        except Exception as exc:
+            logger.debug("Telegram getUpdates error: %s", exc)
+            return [], offset
+
+        results = payload.get("result") if isinstance(payload, dict) else None
+        if not isinstance(results, list):
+            return [], offset
+
+        commands: list[str] = []
+        next_offset = offset
+        for upd in results:
+            if not isinstance(upd, dict):
+                continue
+            upd_id = upd.get("update_id")
+            if isinstance(upd_id, int):
+                next_offset = upd_id + 1
+            msg = upd.get("message")
+            if not isinstance(msg, dict):
+                continue
+            sender_chat_id = str((msg.get("chat") or {}).get("id") or "")
+            if sender_chat_id != self.chat_id:
+                continue
+            text = str(msg.get("text") or "").strip()
+            if text.startswith("/"):
+                commands.append(text)
+
+        return commands, next_offset

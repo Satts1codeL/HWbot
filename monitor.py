@@ -590,7 +590,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--sort",
         type=str,
         choices=_VALID_SORT_MODES,
-        default=getattr(config, "DEFAULT_ALERT_SORT", "priority"),
+        default=None,
         help="Sort order for alerts/digests: priority, price, store, tier, or discount (default: priority).",
     )
     parser.add_argument(
@@ -629,6 +629,202 @@ def resolve_digest_state_file(state_file: Path) -> Path:
     if state_file.resolve() == config.STATE_FILE.resolve():
         return config.DIGEST_STATE_FILE
     return state_file.with_name(f"{state_file.stem}_digest.json")
+
+
+def resolve_bot_settings_file(state_file: Path) -> Path:
+    """Return the Telegram bot settings file paired with `state_file`."""
+    if state_file.resolve() == config.STATE_FILE.resolve():
+        return getattr(
+            config,
+            "BOT_SETTINGS_FILE",
+            config.STATE_FILE.with_name("bot_settings.json"),
+        )
+    return state_file.with_name(f"{state_file.stem}_settings.json")
+
+
+def load_bot_settings(settings_file: Path) -> dict[str, Any]:
+    """Load persisted Telegram filter/sort/pause settings."""
+    if not settings_file.exists():
+        return {}
+    try:
+        data = json.loads(settings_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_bot_settings(settings_file: Path, settings: dict[str, Any]) -> None:
+    """Persist Telegram filter/sort/pause settings."""
+    settings_file.parent.mkdir(parents=True, exist_ok=True)
+    settings_file.write_text(
+        json.dumps(settings, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+_TELEGRAM_BOT_COMMANDS = [
+    {"command": "status", "description": "Show active websites, tiers, sort & status"},
+    {"command": "stores", "description": "Filter websites (e.g. /stores circle,redliner or all)"},
+    {"command": "tiers", "description": "Filter tiers (mainline,silver,premium,team-transport,pack,all)"},
+    {"command": "sort", "description": "Sort order (priority, price, store, tier, discount)"},
+    {"command": "digest", "description": "Send current in-stock summary now"},
+    {"command": "pause", "description": "Pause stock alerts"},
+    {"command": "resume", "description": "Resume stock alerts"},
+    {"command": "help", "description": "Show available commands"},
+]
+
+
+def _format_bot_status(settings: dict[str, Any]) -> str:
+    stores = settings.get("stores") or list(config.ENABLED_STORES)
+    tiers = settings.get("tiers") or []
+    sort_mode = settings.get("sort") or getattr(config, "DEFAULT_ALERT_SORT", "priority")
+    paused = bool(settings.get("paused", False))
+    tier_label = ", ".join(tiers) if tiers else "all"
+    state_label = "⏸️ PAUSED" if paused else "▶️ RUNNING"
+    return (
+        f"<b>🤖 HWbot Settings ({state_label})</b>\n"
+        f"🏬 <b>Websites:</b> {', '.join(stores)}\n"
+        f"🏷️ <b>Tiers:</b> {tier_label}\n"
+        f"↕️ <b>Sort:</b> {sort_mode}"
+    )
+
+
+def _format_bot_help(settings: dict[str, Any]) -> str:
+    return (
+        f"{_format_bot_status(settings)}\n\n"
+        "<b>Commands:</b>\n"
+        "• <code>/stores circle,redliner</code> (or <code>all</code>)\n"
+        "  Valid: FirstCry, Blinkit, Karz and Dolls (knd), Redliner, Circle, Flipkart\n"
+        "• <code>/tiers mainline,premium</code> (or <code>all</code>)\n"
+        "  Valid: mainline, silver, premium, team-transport, pack, all\n"
+        "• <code>/sort price</code>\n"
+        "  Valid: priority, price, store, tier, discount\n"
+        "• <code>/digest</code> — send current in-stock cars now\n"
+        "• <code>/pause</code> / <code>/resume</code> — pause or resume alerts\n"
+        "• <code>/status</code> — show current settings"
+    )
+
+
+def apply_telegram_command(
+    raw_text: str,
+    settings: dict[str, Any],
+) -> tuple[str, bool]:
+    """Apply one Telegram slash command to `settings`; return (reply_html, trigger_digest)."""
+    parts = raw_text.strip().split(maxsplit=1)
+    cmd_token = parts[0].lower().split("@", 1)[0]
+    arg_text = parts[1].strip() if len(parts) > 1 else ""
+
+    if cmd_token in ("/help", "/start"):
+        return _format_bot_help(settings), False
+    if cmd_token == "/status":
+        return _format_bot_status(settings), False
+    if cmd_token == "/digest":
+        return "📦 Preparing current in-stock summary...", True
+    if cmd_token == "/pause":
+        settings["paused"] = True
+        return "⏸️ Alerts paused. Send <code>/resume</code> to continue.", False
+    if cmd_token == "/resume":
+        settings["paused"] = False
+        return "▶️ Alerts resumed!\n" + _format_bot_status(settings), False
+
+    if cmd_token == "/stores":
+        if not arg_text:
+            return (
+                "Usage: <code>/stores firstcry,blinkit,circle</code> or <code>/stores all</code>\n"
+                f"Active: {', '.join(settings.get('stores') or config.ENABLED_STORES)}",
+                False,
+            )
+        if arg_text.lower() == "all":
+            settings.pop("stores", None)
+            return "✅ Websites reset to all enabled stores.\n" + _format_bot_status(settings), False
+        try:
+            resolved = list(_resolve_target_stores(arg_text))
+        except ValueError as exc:
+            return (
+                f"❌ {exc}\nValid: FirstCry, Blinkit, Karz and Dolls (knd), Redliner, Circle, Flipkart",
+                False,
+            )
+        settings["stores"] = resolved
+        return "✅ Updated websites.\n" + _format_bot_status(settings), False
+
+    if cmd_token == "/tiers":
+        if not arg_text:
+            active_tiers = settings.get("tiers") or []
+            return (
+                "Usage: <code>/tiers mainline,premium</code> or <code>/tiers all</code>\n"
+                f"Active: {', '.join(active_tiers) if active_tiers else 'all'}",
+                False,
+            )
+        try:
+            resolved_tiers = list(_resolve_target_tiers(arg_text))
+        except ValueError as exc:
+            return (
+                f"❌ {exc}\nValid: mainline, silver, premium, team-transport, pack, all",
+                False,
+            )
+        if resolved_tiers:
+            settings["tiers"] = resolved_tiers
+        else:
+            settings.pop("tiers", None)
+        return "✅ Updated tiers.\n" + _format_bot_status(settings), False
+
+    if cmd_token == "/sort":
+        mode = arg_text.lower()
+        if mode not in _VALID_SORT_MODES:
+            return (
+                f"Usage: <code>/sort price</code>\nValid modes: {', '.join(_VALID_SORT_MODES)}",
+                False,
+            )
+        settings["sort"] = mode
+        return "✅ Updated sort order.\n" + _format_bot_status(settings), False
+
+    return "Unknown command. Send <code>/help</code> to see available commands.", False
+
+
+def process_telegram_commands(
+    notifier: TelegramNotifier,
+    settings_file: Path,
+    register_menu: bool = False,
+) -> tuple[dict[str, Any], bool]:
+    """Poll Telegram for new commands, update `settings_file`, and send replies."""
+    settings = load_bot_settings(settings_file)
+    if register_menu and not settings.get("commands_registered"):
+        notifier.register_commands(_TELEGRAM_BOT_COMMANDS)
+        settings["commands_registered"] = True
+        save_bot_settings(settings_file, settings)
+
+    raw_offset = settings.get("last_update_id")
+    offset = raw_offset if isinstance(raw_offset, int) else None
+    result = notifier.get_chat_commands(offset=offset)
+    if not isinstance(result, tuple) or len(result) != 2:
+        return settings, False
+    commands, next_offset = result
+    if not isinstance(commands, list):
+        return settings, False
+
+    trigger_digest = False
+    replies: list[str] = []
+    for cmd_text in commands:
+        if not isinstance(cmd_text, str):
+            continue
+        reply, wants_digest = apply_telegram_command(cmd_text, settings)
+        replies.append(reply)
+        if wants_digest:
+            trigger_digest = True
+
+    if isinstance(next_offset, int) and next_offset != raw_offset:
+        settings["last_update_id"] = next_offset
+        save_bot_settings(settings_file, settings)
+    elif replies:
+        save_bot_settings(settings_file, settings)
+
+    if replies:
+        try:
+            notifier.send_html_messages(replies, disable_web_page_preview=True)
+        except Exception as exc:
+            logger.warning("Failed to send Telegram command reply: %s", exc)
+
+    return settings, trigger_digest
 
 
 def is_digest_due(
@@ -860,11 +1056,47 @@ def _run_once(
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-    target_stores = _resolve_target_stores(args.stores)
-    target_tiers = _resolve_target_tiers(getattr(args, "tiers", ""))
-    sort_mode = getattr(args, "sort", getattr(config, "DEFAULT_ALERT_SORT", "priority"))
     state_file: Path = args.state_file
     digest_state_file = resolve_digest_state_file(state_file)
+    settings_file = resolve_bot_settings_file(state_file)
+
+    bot_settings = load_bot_settings(settings_file)
+    command_digest_now = False
+    if not args.dry_run and bot_token and chat_id:
+        cmd_notifier = TelegramNotifier(bot_token=bot_token, chat_id=chat_id)
+        bot_settings, command_digest_now = process_telegram_commands(
+            cmd_notifier,
+            settings_file,
+            register_menu=(args.loop > 0),
+        )
+
+    if bot_settings.get("paused") and not args.dry_run and not args.seed and not command_digest_now:
+        logger.info("Monitor is paused via Telegram (/resume to unpause); skipping cycle.")
+        return 0
+
+    if args.stores.strip():
+        target_stores = _resolve_target_stores(args.stores)
+    elif isinstance(bot_settings.get("stores"), list) and bot_settings["stores"]:
+        target_stores = tuple(str(s) for s in bot_settings["stores"])
+    else:
+        target_stores = config.ENABLED_STORES
+
+    if getattr(args, "tiers", "").strip():
+        target_tiers = _resolve_target_tiers(args.tiers)
+    elif isinstance(bot_settings.get("tiers"), list):
+        target_tiers = tuple(str(t) for t in bot_settings["tiers"])
+    else:
+        target_tiers = tuple(getattr(config, "ENABLED_TIERS", ()))
+
+    cli_sort = getattr(args, "sort", None)
+    if cli_sort:
+        sort_mode = cli_sort
+    elif isinstance(bot_settings.get("sort"), str) and bot_settings["sort"] in _VALID_SORT_MODES:
+        sort_mode = bot_settings["sort"]
+    else:
+        sort_mode = getattr(config, "DEFAULT_ALERT_SORT", "priority")
+
+    force_digest_now = bool(args.digest_now or command_digest_now)
     state_exists = state_file.exists()
     previous_state = load_state(state_file)
 
@@ -1001,10 +1233,10 @@ def _run_once(
     digest_due = is_digest_due(
         digest_state_file,
         args.digest_interval,
-        force=args.digest_now,
+        force=force_digest_now,
     )
     should_send_digest = bool(in_stock_passing) and (
-        args.digest_now or (digest_due and stock_changed)
+        force_digest_now or (digest_due and stock_changed)
     )
     digest_messages = (
         format_still_in_stock_digests(
