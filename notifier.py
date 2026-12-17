@@ -117,14 +117,19 @@ def format_still_in_stock_digests(
     products: list[Product],
     priority_map: dict[str, bool],
     per_message: int = config.DIGEST_ITEMS_PER_MESSAGE,
+    preserve_order: bool = False,
 ) -> list[str]:
     """Render a 30-minute summary of currently in-stock cars split within Telegram limits."""
     if not products:
         return []
 
-    ordered = sorted(
-        products,
-        key=lambda p: (not priority_map.get(p.product_id, False), p.store, p.title),
+    ordered = (
+        list(products)
+        if preserve_order
+        else sorted(
+            products,
+            key=lambda p: (not priority_map.get(p.product_id, False), p.store, p.title),
+        )
     )
     chunk_size = max(1, per_message)
     chunks = [ordered[i : i + chunk_size] for i in range(0, len(ordered), chunk_size)]

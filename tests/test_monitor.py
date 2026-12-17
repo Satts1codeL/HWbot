@@ -753,6 +753,50 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
             self.assertFalse(fk_state["flipkart:FK1"]["in_stock"])
             self.assertNotIn("missing_polls", fk_state["flipkart:FK1"])
 
+    def test_tier_filter_and_sort_modes(self) -> None:
+        self.assertEqual(
+            monitor._resolve_target_tiers("mainline,ss,car culture,tt,5-pack"),
+            ("mainline", "silver", "premium", "team-transport", "pack"),
+        )
+        self.assertEqual(monitor._resolve_target_tiers("all"), ())
+        with self.assertRaises(ValueError):
+            monitor._resolve_target_tiers("bogus-tier")
+
+        products = {
+            "1": scraper.Product("1", "Hot Wheels Porsche 911 GT3", "HW", "179", "179", "u", True, 1, "Redliner", "Hotwheels Mainline"),
+            "2": scraper.Product("2", "Hot Wheels Neon Speeders Nissan GT-R", "HW", "299", "299", "u", True, 1, "Circle", "Silver Series"),
+            "3": scraper.Product("3", "Hot Wheels Pop Culture Honda Civic", "HW", "399", "549", "u", True, 1, "Karz and Dolls", "pop culture"),
+            "4": scraper.Product("4", "Hot Wheels Ferrari Team Transport", "HW", "1399", "1399", "u", True, 1, "Karz and Dolls", "team transport"),
+            "5": scraper.Product("5", "Hot Wheels Ferrari 5-Pack", "HW", "750", "899", "u", True, 1, "Flipkart"),
+        }
+        self.assertEqual(monitor.detect_product_tier(products["1"]), "mainline")
+        self.assertEqual(monitor.detect_product_tier(products["2"]), "silver")
+        self.assertEqual(monitor.detect_product_tier(products["3"]), "premium")
+        self.assertEqual(monitor.detect_product_tier(products["4"]), "team-transport")
+        self.assertEqual(monitor.detect_product_tier(products["5"]), "pack")
+
+        alerts, passed, _ = monitor.evaluate_alerts(
+            products,
+            {},
+            allowed_tiers=("mainline", "premium"),
+            sort_by="price",
+        )
+        self.assertEqual(passed, 2)
+        self.assertEqual([a.product.product_id for a in alerts], ["1", "3"])
+
+        in_stock_discount, _ = monitor.filter_passing_in_stock(
+            products, sort_by="discount"
+        )
+        self.assertEqual(in_stock_discount[0].product_id, "3")  # ~27.3% off vs 16.6% off
+
+        in_stock_store, _ = monitor.filter_passing_in_stock(
+            products, sort_by="store"
+        )
+        self.assertEqual(
+            [p.store for p in in_stock_store],
+            ["Circle", "Flipkart", "Karz and Dolls", "Karz and Dolls", "Redliner"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

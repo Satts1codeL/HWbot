@@ -204,6 +204,27 @@ def _detect_unit_mrp_cap(product: Product) -> int:
     return config.MRP_MAINLINE_SINGLE
 
 
+def detect_product_tier(product: Product) -> str:
+    """Classify a product into a canonical Hot Wheels tier."""
+    pack_count = _detect_pack_count(product)
+    haystack = f"{product.title} {product.series}".strip()
+    if (
+        (pack_count is not None and pack_count >= 2)
+        or _OFFICIAL_PACK_PATTERN.search(product.title)
+        or _UNCOUNTED_BUNDLE_PATTERN.search(haystack)
+    ):
+        return "pack"
+
+    unit_cap = _detect_unit_mrp_cap(product)
+    if unit_cap >= config.MRP_TEAM_TRANSPORT:
+        return "team-transport"
+    if unit_cap >= config.MRP_PREMIUM_SINGLE:
+        return "premium"
+    if unit_cap >= config.MRP_SILVER_SINGLE:
+        return "silver"
+    return "mainline"
+
+
 def passes_mrp_filter(product: Product) -> bool:
     """Return True if product price is at or below its Hot Wheels sub-brand MRP cap."""
     if not getattr(config, "ENFORCE_MRP_FILTER", True):
@@ -304,12 +325,20 @@ def _bundle_has_fantasy(product: Product) -> bool:
     return False
 
 
-def passes_product_filters(product: Product) -> bool:
-    """Return True if product passes exclude, car-brand/bundle, and MRP filters."""
+def passes_product_filters(
+    product: Product,
+    allowed_tiers: tuple[str, ...] | None = None,
+) -> bool:
+    """Return True if product passes exclude, tier, car-brand/bundle, and MRP filters."""
     filter_text = f"{product.title} {product.included_models}".strip()
     if is_excluded(filter_text):
         return False
     if not passes_mrp_filter(product):
+        return False
+    target_tiers = (
+        getattr(config, "ENABLED_TIERS", ()) if allowed_tiers is None else allowed_tiers
+    )
+    if target_tiers and detect_product_tier(product) not in target_tiers:
         return False
     if not config.REQUIRE_CAR_BRAND:
         return True
@@ -396,18 +425,99 @@ def _is_significant_price_drop(prev_price_raw: Any, curr_price_raw: str) -> bool
     return drop_pct >= pct_thresh
 
 
+_CANONICAL_TIERS = {
+    "mainline": "mainline",
+    "mainlines": "mainline",
+    "ml": "mainline",
+    "silver": "silver",
+    "silver series": "silver",
+    "silver-series": "silver",
+    "ss": "silver",
+    "premium": "premium",
+    "premiums": "premium",
+    "car culture": "premium",
+    "boulevard": "premium",
+    "pop culture": "premium",
+    "f1": "premium",
+    "team-transport": "team-transport",
+    "team transport": "team-transport",
+    "tt": "team-transport",
+    "transport": "team-transport",
+    "pack": "pack",
+    "packs": "pack",
+    "5-pack": "pack",
+    "5pack": "pack",
+    "10-pack": "pack",
+    "bundle": "pack",
+    "bundles": "pack",
+    "set": "pack",
+}
+_VALID_SORT_MODES = ("priority", "price", "store", "tier", "discount")
+_TIER_ORDER = {
+    "mainline": 0,
+    "silver": 1,
+    "premium": 2,
+    "team-transport": 3,
+    "pack": 4,
+}
+
+
+def _discount_pct(product: Product) -> float:
+    price = _parse_numeric_price(product.price)
+    mrp = _parse_numeric_price(product.mrp)
+    if not price or not mrp or mrp <= price:
+        return 0.0
+    return ((mrp - price) / mrp) * 100.0
+
+
+def _product_sort_key(product: Product, priority: bool, sort_mode: str) -> tuple[Any, ...]:
+    price = _parse_numeric_price(product.price)
+    numeric_price = price if price is not None else float("inf")
+    if sort_mode == "price":
+        return (numeric_price, not priority, product.store, product.title)
+    if sort_mode == "store":
+        return (product.store, not priority, numeric_price, product.title)
+    if sort_mode == "tier":
+        tier = detect_product_tier(product)
+        return (_TIER_ORDER.get(tier, 9), not priority, numeric_price, product.title)
+    if sort_mode == "discount":
+        return (-_discount_pct(product), numeric_price, not priority, product.title)
+    return (not priority, product.store, product.title)
+
+
+def _resolve_target_tiers(raw_tiers: str) -> tuple[str, ...]:
+    if not raw_tiers.strip():
+        return tuple(getattr(config, "ENABLED_TIERS", ()))
+    resolved: list[str] = []
+    for part in raw_tiers.split(","):
+        key = part.strip().lower()
+        if not key:
+            continue
+        if key == "all":
+            return ()
+        canonical = _CANONICAL_TIERS.get(key)
+        if canonical is None:
+            raise ValueError(f"Unknown tier name: {part.strip()!r}")
+        if canonical not in resolved:
+            resolved.append(canonical)
+    return tuple(resolved)
+
+
 def evaluate_alerts(
     live_products: dict[str, Product],
     previous_state: dict[str, dict[str, Any]],
+    allowed_tiers: tuple[str, ...] | None = None,
+    sort_by: str | None = None,
 ) -> tuple[list[AlertEvent], int, int]:
     """Compare live products against previous state and build AlertEvents."""
     alerts: list[AlertEvent] = []
     excluded_count = 0
     passed_count = 0
+    sort_mode = (sort_by or getattr(config, "DEFAULT_ALERT_SORT", "priority")).strip().lower()
 
     for pid in sorted(live_products.keys()):
         product = live_products[pid]
-        if not passes_product_filters(product):
+        if not passes_product_filters(product, allowed_tiers=allowed_tiers):
             excluded_count += 1
             continue
         passed_count += 1
@@ -436,10 +546,17 @@ def evaluate_alerts(
                     AlertEvent(product=product, event_type="PRICE_DROP", priority=priority)
                 )
 
-    # Deliver priority alerts first, then in-stock/restock before out-of-stock.
-    alerts.sort(
-        key=lambda a: (not a.priority, _EVENT_ORDER.get(a.event_type, 9), a.product.title)
-    )
+    if sort_mode == "priority":
+        alerts.sort(
+            key=lambda a: (not a.priority, _EVENT_ORDER.get(a.event_type, 9), a.product.title)
+        )
+    else:
+        alerts.sort(
+            key=lambda a: (
+                _EVENT_ORDER.get(a.event_type, 9),
+                *_product_sort_key(a.product, a.priority, sort_mode),
+            )
+        )
     return alerts, passed_count, excluded_count
 
 
@@ -462,6 +579,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=str,
         default="",
         help="Comma-separated store names to monitor (defaults to config.ENABLED_STORES).",
+    )
+    parser.add_argument(
+        "--tiers",
+        type=str,
+        default="",
+        help="Comma-separated Hot Wheels tiers to alert on: mainline,silver,premium,team-transport,pack (default: all).",
+    )
+    parser.add_argument(
+        "--sort",
+        type=str,
+        choices=_VALID_SORT_MODES,
+        default=getattr(config, "DEFAULT_ALERT_SORT", "priority"),
+        help="Sort order for alerts/digests: priority, price, store, tier, or discount (default: priority).",
     )
     parser.add_argument(
         "--state-file",
@@ -621,6 +751,8 @@ def _save_recorded_seeded_stores(
 
 def filter_passing_in_stock(
     live_products: dict[str, Product],
+    allowed_tiers: tuple[str, ...] | None = None,
+    sort_by: str | None = None,
 ) -> tuple[list[Product], dict[str, bool]]:
     """Return passing in-stock products and their priority flags."""
     passing: list[Product] = []
@@ -629,10 +761,13 @@ def filter_passing_in_stock(
         product = live_products[pid]
         if not product.in_stock:
             continue
-        if not passes_product_filters(product):
+        if not passes_product_filters(product, allowed_tiers=allowed_tiers):
             continue
         passing.append(product)
         priority_map[pid] = is_priority(product.title)
+
+    sort_mode = (sort_by or getattr(config, "DEFAULT_ALERT_SORT", "priority")).strip().lower()
+    passing.sort(key=lambda p: _product_sort_key(p, priority_map[p.product_id], sort_mode))
     return passing, priority_map
 
 
@@ -726,6 +861,8 @@ def _run_once(
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
     target_stores = _resolve_target_stores(args.stores)
+    target_tiers = _resolve_target_tiers(getattr(args, "tiers", ""))
+    sort_mode = getattr(args, "sort", getattr(config, "DEFAULT_ALERT_SORT", "priority"))
     state_file: Path = args.state_file
     digest_state_file = resolve_digest_state_file(state_file)
     state_exists = state_file.exists()
@@ -784,7 +921,12 @@ def _run_once(
     # Explicit --seed or automatic first-run seeding (for real runs)
     if args.seed or (not state_exists and not args.dry_run):
         reason = "--seed flag" if args.seed else "first run (state file missing)"
-        alerts, passed_count, excluded_count = evaluate_alerts(live_products, {})
+        alerts, passed_count, excluded_count = evaluate_alerts(
+            live_products,
+            {},
+            allowed_tiers=target_tiers,
+            sort_by=sort_mode,
+        )
         priority_count = sum(1 for a in alerts if a.priority)
         logger.info(
             "Seeding mode (%s): %d passed filters (%d priority), %d excluded.",
@@ -799,7 +941,11 @@ def _run_once(
             base_state = {} if args.seed else previous_state
             save_state(state_file, live_products, base_state, succeeded_stores=succeeded_stores)
             _save_recorded_seeded_stores(digest_state_file, succeeded_stores)
-            seeded_in_stock, _ = filter_passing_in_stock(live_products)
+            seeded_in_stock, _ = filter_passing_in_stock(
+                live_products,
+                allowed_tiers=target_tiers,
+                sort_by=sort_mode,
+            )
             save_digest_timestamp(
                 digest_state_file,
                 stock_hash=compute_in_stock_signature(seeded_in_stock),
@@ -827,7 +973,12 @@ def _run_once(
     else:
         monitored_products = live_products
 
-    alerts, passed_count, excluded_count = evaluate_alerts(monitored_products, previous_state)
+    alerts, passed_count, excluded_count = evaluate_alerts(
+        monitored_products,
+        previous_state,
+        allowed_tiers=target_tiers,
+        sort_by=sort_mode,
+    )
     priority_count = sum(1 for a in alerts if a.priority)
     logger.info(
         "Filter summary: %d passed (%d excluded). Alerts triggered: %d (%d priority).",
@@ -837,7 +988,11 @@ def _run_once(
         priority_count,
     )
 
-    in_stock_passing, priority_map = filter_passing_in_stock(monitored_products)
+    in_stock_passing, priority_map = filter_passing_in_stock(
+        monitored_products,
+        allowed_tiers=target_tiers,
+        sort_by=sort_mode,
+    )
     stock_changed = has_stock_changed_since_digest(
         digest_state_file,
         in_stock_passing,
@@ -852,7 +1007,11 @@ def _run_once(
         args.digest_now or (digest_due and stock_changed)
     )
     digest_messages = (
-        format_still_in_stock_digests(in_stock_passing, priority_map)
+        format_still_in_stock_digests(
+            in_stock_passing,
+            priority_map,
+            preserve_order=True,
+        )
         if should_send_digest
         else []
     )

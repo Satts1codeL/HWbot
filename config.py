@@ -14,6 +14,13 @@ ENABLED_STORES = (
     "Flipkart",
 )
 
+# Optional Hot Wheels tier filter: empty tuple () monitors all tiers.
+# Valid canonical tiers: "mainline", "silver", "premium", "team-transport", "pack"
+ENABLED_TIERS: tuple[str, ...] = ()
+
+# Default alert ordering: "priority", "price", "store", "tier", or "discount"
+DEFAULT_ALERT_SORT = "priority"
+
 # Default GPS coordinates near pincode 700152 (Panchpota / Dhalua, Kolkata)
 DEFAULT_PINCODE = "700152"
 DEFAULT_LAT = "22.4676"
