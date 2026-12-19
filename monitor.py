@@ -103,6 +103,7 @@ _F1_PATTERN = _compile_keyword_pattern(
     [
         "formula 1",
         "formula-1",
+        "formula1",
         "formula one",
         "f1",
     ]
@@ -191,6 +192,12 @@ def _detect_pack_count(product: Product) -> int | None:
     return None
 
 
+_MAJORETTE_MOVING_TRAILER_PATTERN = _compile_keyword_pattern(
+    ["moving trailer", "isuzu npr"]
+)
+_MAJORETTE_COLLECTION_PATTERN = _compile_keyword_pattern(
+    ["with display case and rubber tires", "rubber tires", "wave 1 collection", "wave 2 collection", "wave 3 collection", "wave 4 collection", "wave 5 collection", "wave 6 collection"]
+)
 _MAJORETTE_TRANSPORTER_PATTERN = _compile_keyword_pattern(
     ["transporter", "city transporter", "transport", "wagon trailer"]
 )
@@ -208,6 +215,9 @@ _MATCHBOX_MOVING_PARTS_PATTERN = _compile_keyword_pattern(
 )
 _CCA_ACRYLIC_PATTERN = _compile_keyword_pattern(
     ["acrylic case", "with case", "display case"]
+)
+_COLLECTOR_SERIES_ALLOW_PATTERN = _compile_keyword_pattern(
+    ["pop culture", "car culture", "boulevard", "fast & furious", "fast and furious"]
 )
 
 
@@ -227,8 +237,12 @@ def _detect_unit_mrp_cap(product: Product) -> int:
     brand_key = normalize_brand_key(product.brand)
 
     if brand_key == "majorette":
+        if _MAJORETTE_MOVING_TRAILER_PATTERN.search(haystack):
+            return config.MRP_MAJORETTE_MOVING_TRAILER
         if _MAJORETTE_TRANSPORTER_PATTERN.search(haystack):
             return config.MRP_MAJORETTE_TRANSPORTER
+        if _MAJORETTE_COLLECTION_PATTERN.search(haystack):
+            return config.MRP_MAJORETTE_COLLECTION
         if _MAJORETTE_DELUXE_PATTERN.search(haystack):
             return config.MRP_MAJORETTE_DELUXE
         if _MAJORETTE_PREMIUM_PATTERN.search(haystack):
@@ -273,7 +287,7 @@ def detect_product_tier(product: Product) -> str:
     brand_key = normalize_brand_key(product.brand)
     unit_cap = _detect_unit_mrp_cap(product)
     if brand_key == "majorette":
-        if unit_cap >= config.MRP_MAJORETTE_TRANSPORTER:
+        if unit_cap >= config.MRP_MAJORETTE_MOVING_TRAILER or _MAJORETTE_TRANSPORTER_PATTERN.search(haystack):
             return "team-transport"
         if unit_cap >= config.MRP_MAJORETTE_DELUXE:
             return "premium"
@@ -313,13 +327,22 @@ def passes_mrp_filter(product: Product) -> bool:
             config, "RETAILER_ASSORTMENT_STORES", ()
         )
 
-    if mrp is not None and mrp > 0 and price > mrp + 1:
-        return False
-
     brand_key = normalize_brand_key(product.brand)
     unit_cap = _detect_unit_mrp_cap(product)
     pack_count = _detect_pack_count(product)
     haystack = f"{product.title} {product.series}".strip()
+
+    # Catch cheap mainline cards (<=180) mis-tagged as a higher tier and sold above 180,
+    # while allowing older mainline MRPs (149/167) sold at/below the rounded 180 cap.
+    if (
+        brand_key == "hotwheels"
+        and pack_count in (None, 1)
+        and unit_cap > config.MRP_MAINLINE_SINGLE
+        and mrp is not None
+        and 0 < mrp <= config.MRP_MAINLINE_SINGLE + 1
+        and price > config.MRP_MAINLINE_SINGLE + 1
+    ):
+        return False
 
     if pack_count is not None:
         if pack_count > config.MAX_BUNDLE_CAR_COUNT:
@@ -345,9 +368,12 @@ def passes_mrp_filter(product: Product) -> bool:
         elif pack_count == 8 and brand_key == "matchbox":
             max_allowed = config.MRP_MATCHBOX_8PACK
         elif pack_count == 10:
-            max_allowed = (
-                config.MRP_F1_10PACK if _F1_PATTERN.search(haystack) else config.MRP_10PACK
-            )
+            if brand_key == "majorette":
+                max_allowed = config.MRP_MAJORETTE_10PACK
+            else:
+                max_allowed = (
+                    config.MRP_F1_10PACK if _F1_PATTERN.search(haystack) else config.MRP_10PACK
+                )
         else:
             max_allowed = pack_count * unit_cap
         return price <= max_allowed
@@ -360,8 +386,15 @@ def passes_mrp_filter(product: Product) -> bool:
 
 def _split_bundle_cars(text: str) -> list[str]:
     """Split a bundle model list or title into individual car segments."""
-    # Protect phrases containing '&' or 'and' that are single series/model names.
+    # Protect phrases containing '&' or 'and' that are single series/model names,
+    # and strip pack-count prefixes ("Set of 2", "Pack of 3") before splitting.
     protected = re.sub(r"fast\s*(?:&|and)\s*furious", "FastFurious", text, flags=re.IGNORECASE)
+    protected = re.sub(
+        r"\b(?:set|pack|bundle|lot)\s+of\s+\d+\b",
+        " ",
+        protected,
+        flags=re.IGNORECASE,
+    )
     parts = re.split(r"\s*(?:,|\+|&|/|\band\b)\s*", protected, flags=re.IGNORECASE)
     cleaned: list[str] = []
     for part in parts:
@@ -373,7 +406,7 @@ def _split_bundle_cars(text: str) -> list[str]:
         )
         item = re.sub(r"[()\[\]]", " ", item)
         item = re.sub(r"\s+", " ", item).strip(" -:")
-        if item:
+        if item and not re.fullmatch(r"\d+", item):
             cleaned.append(item)
     return cleaned
 
@@ -432,6 +465,8 @@ def passes_product_filters(
         return True
     if _bundle_has_fantasy(product):
         return False
+    if _COLLECTOR_SERIES_ALLOW_PATTERN.search(product.series):
+        return True
     return is_allowed_car(filter_text) or is_assortment_or_multipack(
         product.title, store=product.store
     )
@@ -731,7 +766,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--digest-interval",
         type=int,
         default=config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES,
-        help="Minutes between still-in-stock digest summaries when stock changes (0 disables; default 30).",
+        help="Minutes between automatic still-in-stock digests (0 disables; default 0, use /digest in Telegram).",
     )
     parser.add_argument(
         "--digest-now",
@@ -1265,8 +1300,11 @@ def _run_once(
     previous_state = load_state(state_file)
 
     logger.info(
-        "Fetching Hot Wheels listings across %s (pcode=%s, lat=%s, lon=%s)...",
+        "Fetching listings across [%s] | brands=%s | tiers=%s | sort=%s (pcode=%s, lat=%s, lon=%s)...",
         ", ".join(target_stores),
+        ",".join(target_brands) if target_brands else "all",
+        ",".join(target_tiers) if target_tiers else "all",
+        sort_mode,
         pincode,
         lat,
         lon,
@@ -1465,9 +1503,9 @@ def _run_once(
                 sent_digests,
                 len(in_stock_passing),
             )
-        elif stock_changed:
+        elif stock_changed and args.digest_interval > 0:
             mark_digest_stock_changed(digest_state_file)
-    elif stock_changed:
+    elif stock_changed and args.digest_interval > 0:
         mark_digest_stock_changed(digest_state_file)
 
     save_state(state_file, live_products, previous_state, succeeded_stores=succeeded_stores)

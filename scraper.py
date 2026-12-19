@@ -261,9 +261,13 @@ def _filter_firstcry_deliverable(
     }
     undeliverable_ids: set[str] = set()
     batch_size = config.FIRSTCRY_DELIVERY_BATCH_SIZE
+    batches = [
+        (idx // batch_size + 1, in_stock_ids[idx : idx + batch_size])
+        for idx in range(0, len(in_stock_ids), batch_size)
+    ]
 
-    for idx in range(0, len(in_stock_ids), batch_size):
-        batch = in_stock_ids[idx : idx + batch_size]
+    def _check_batch(batch_no: int, batch: list[str], use_shared: bool) -> set[str]:
+        bad: set[str] = set()
         payload = {
             "ProductIDs": batch[0],
             "Pincode": pincode,
@@ -280,8 +284,11 @@ def _filter_firstcry_deliverable(
             "ftk": "",
             "groupproducts": ",".join(batch),
         }
+        worker_session = session if use_shared else _create_http_session(("POST",))
+        if not use_shared:
+            worker_session.cookies.update(session.cookies)
         try:
-            resp = session.post(
+            resp = worker_session.post(
                 config.FIRSTCRY_DELIVERY_URL,
                 json=payload,
                 headers=headers,
@@ -292,10 +299,10 @@ def _filter_firstcry_deliverable(
         except Exception as exc:
             logger.warning(
                 "[FirstCry] delivery check failed for batch %d (%s); keeping batch items.",
-                idx // batch_size + 1,
+                batch_no,
                 exc,
             )
-            continue
+            return bad
 
         serviceability = result.get("groupserviceability") or {}
         for pid in batch:
@@ -305,14 +312,24 @@ def _filter_firstcry_deliverable(
                 except (TypeError, ValueError):
                     is_ok = False
                 if not is_ok:
-                    undeliverable_ids.add(pid)
+                    bad.add(pid)
             elif pid == batch[0] and "IsServicable" in result:
                 try:
                     is_ok = int(result.get("IsServicable") or 0) > 0
                 except (TypeError, ValueError):
                     is_ok = False
                 if not is_ok:
-                    undeliverable_ids.add(pid)
+                    bad.add(pid)
+        return bad
+
+    if len(batches) > 1 and isinstance(session, requests.Session):
+        with ThreadPoolExecutor(max_workers=min(4, len(batches))) as pool:
+            futures = [pool.submit(_check_batch, bn, b, False) for bn, b in batches]
+            for fut in as_completed(futures):
+                undeliverable_ids.update(fut.result())
+    else:
+        for bn, b in batches:
+            undeliverable_ids.update(_check_batch(bn, b, True))
 
     if undeliverable_ids:
         logger.info(
@@ -326,61 +343,98 @@ def _filter_firstcry_deliverable(
     return {pid: p for pid, p in products.items() if pid not in undeliverable_ids}
 
 
+def _fetch_firstcry_target(
+    cat_id: str,
+    subcat_id: str,
+    brand_id: str,
+    label: str,
+    normalized_pcode: str,
+    sort_expression: str,
+    out_of_stock: str,
+) -> dict[str, Product]:
+    worker = _create_http_session(("GET",))
+    worker.headers.update(
+        {
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": config.FIRSTCRY_REFERER,
+        }
+    )
+    products: dict[str, Product] = {}
+    page_no = 1
+    while True:
+        params = _build_firstcry_query_params(
+            page_no=page_no,
+            cat_id=cat_id,
+            subcat_id=subcat_id,
+            brand_id=brand_id,
+            pincode=normalized_pcode,
+        )
+        params["SortExpression"] = sort_expression
+        params["OutOfStock"] = out_of_stock
+        resp = worker.get(
+            config.FIRSTCRY_API_URL,
+            params=params,
+            timeout=config.REQUEST_TIMEOUT_SECONDS,
+        )
+        if resp.status_code == 403:
+            raise RuntimeError(
+                "FirstCry returned 403 Forbidden (rate-limited/WAF; increase loop interval)"
+            )
+        resp.raise_for_status()
+        payload = resp.json()
+        raw_pr = payload.get("ProductResponse")
+        pr = json.loads(raw_pr) if isinstance(raw_pr, str) else (raw_pr or {})
+        items = pr.get("Products") or []
+        if not items:
+            break
+
+        for raw_item in items:
+            parsed = _parse_firstcry_product(raw_item)
+            if parsed is not None:
+                products[parsed.product_id] = parsed
+
+        logger.debug(
+            "[FirstCry %s | %s oos=%r] page %d -> %d items (unique: %d)",
+            label,
+            sort_expression,
+            out_of_stock,
+            page_no,
+            len(items),
+            len(products),
+        )
+        if len(items) < config.PAGE_SIZE:
+            break
+        page_no += 1
+        time.sleep(config.FIRSTCRY_PAGE_DELAY_SECONDS)
+    return products
+
+
 def _fetch_firstcry_pass(
     session: requests.Session,
     normalized_pcode: str,
     sort_expression: str,
     out_of_stock: str,
 ) -> dict[str, Product]:
-    """Fetch one FirstCry query pass across configured listing targets."""
+    """Fetch one FirstCry query pass concurrently across configured listing targets."""
+    targets = list(config.LISTING_TARGETS)
     products: dict[str, Product] = {}
-    for cat_id, subcat_id, brand_id, label in config.LISTING_TARGETS:
-        page_no = 1
-        while True:
-            params = _build_firstcry_query_params(
-                page_no=page_no,
-                cat_id=cat_id,
-                subcat_id=subcat_id,
-                brand_id=brand_id,
-                pincode=normalized_pcode,
-            )
-            params["SortExpression"] = sort_expression
-            params["OutOfStock"] = out_of_stock
-            resp = session.get(
-                config.FIRSTCRY_API_URL,
-                params=params,
-                timeout=config.REQUEST_TIMEOUT_SECONDS,
-            )
-            if resp.status_code == 403:
-                raise RuntimeError(
-                    "FirstCry returned 403 Forbidden (rate-limited/WAF; increase loop interval)"
-                )
-            resp.raise_for_status()
-            payload = resp.json()
-            raw_pr = payload.get("ProductResponse")
-            pr = json.loads(raw_pr) if isinstance(raw_pr, str) else (raw_pr or {})
-            items = pr.get("Products") or []
-            if not items:
-                break
-
-            for raw_item in items:
-                parsed = _parse_firstcry_product(raw_item)
-                if parsed is not None:
-                    products[parsed.product_id] = parsed
-
-            logger.debug(
-                "[FirstCry %s | %s oos=%r] page %d -> %d items (unique: %d)",
+    with ThreadPoolExecutor(max_workers=min(3, len(targets))) as pool:
+        futures = [
+            pool.submit(
+                _fetch_firstcry_target,
+                cat_id,
+                subcat_id,
+                brand_id,
                 label,
+                normalized_pcode,
                 sort_expression,
                 out_of_stock,
-                page_no,
-                len(items),
-                len(products),
             )
-            if len(items) < config.PAGE_SIZE:
-                break
-            page_no += 1
-            time.sleep(config.FIRSTCRY_PAGE_DELAY_SECONDS)
+            for cat_id, subcat_id, brand_id, label in targets
+        ]
+        for fut in as_completed(futures):
+            products.update(fut.result())
     return products
 
 
@@ -625,9 +679,42 @@ def fetch_blinkit_products(
     products: dict[str, Product] = {}
     use_curl = False
 
+    def _fetch_blinkit_query_via_curl(query: str) -> dict[str, Product]:
+        q_products: dict[str, Product] = {}
+        q_url: str | None = (
+            f"https://blinkit.com/v1/layout/search?q={quote_plus(query)}&search_type=type_to_search"
+            if queries != ("hot wheels",)
+            else config.BLINKIT_SEARCH_URL
+        )
+        for page in range(1, config.BLINKIT_MAX_PAGES + 1):
+            if not q_url:
+                break
+            q_payload = _post_blinkit_via_curl(q_url, lat=lat, lon=lon, proxy=proxy)
+            if q_payload is None:
+                break
+            page_products, next_u = parse_blinkit_payload(q_payload)
+            for pid, prod in page_products.items():
+                existing = q_products.get(pid)
+                if existing is None or (prod.in_stock and not existing.in_stock):
+                    q_products[pid] = prod
+            logger.debug("[Blinkit %r] page %d -> %d HW items", query, page, len(page_products))
+            if not page_products or not next_u:
+                break
+            q_url = next_u if next_u.startswith("http") else f"https://blinkit.com{next_u}"
+        return q_products
+
     for q_idx, query in enumerate(queries):
+        if use_curl:
+            remaining = queries[q_idx:]
+            with ThreadPoolExecutor(max_workers=min(4, len(remaining))) as pool:
+                for q_prods in pool.map(_fetch_blinkit_query_via_curl, remaining):
+                    for pid, prod in q_prods.items():
+                        existing = products.get(pid)
+                        if existing is None or (prod.in_stock and not existing.in_stock):
+                            products[pid] = prod
+            break
         if q_idx > 0:
-            time.sleep(0.1)
+            time.sleep(0.05)
         url: str | None = (
             f"https://blinkit.com/v1/layout/search?q={quote_plus(query)}&search_type=type_to_search"
             if queries != ("hot wheels",)
@@ -637,26 +724,21 @@ def fetch_blinkit_products(
             if not url:
                 break
             payload: dict[str, Any] | None = None
-            if not use_curl:
-                resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
-                if resp.status_code == 403:
-                    payload = _post_blinkit_via_curl(url, lat=lat, lon=lon, proxy=proxy)
-                    if payload is not None:
-                        use_curl = True
-                    else:
-                        if not proxy:
-                            raise RuntimeError(
-                                "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
-                                "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
-                            )
-                        resp.raise_for_status()
-                else:
-                    resp.raise_for_status()
-                    payload = resp.json()
-            else:
+            resp = session.post(url, json={}, timeout=config.REQUEST_TIMEOUT_SECONDS)
+            if resp.status_code == 403:
                 payload = _post_blinkit_via_curl(url, lat=lat, lon=lon, proxy=proxy)
-                if payload is None:
-                    raise RuntimeError("Blinkit curl fallback failed on pagination")
+                if payload is not None:
+                    use_curl = True
+                else:
+                    if not proxy:
+                        raise RuntimeError(
+                            "Blinkit returned 403 Forbidden (likely Cloudflare/datacenter IP block; "
+                            "set BLINKIT_PROXY or run Blinkit from an Indian IP)"
+                        )
+                    resp.raise_for_status()
+            else:
+                resp.raise_for_status()
+                payload = resp.json()
 
             page_products, next_url = parse_blinkit_payload(payload or {})
             for pid, prod in page_products.items():
@@ -667,7 +749,17 @@ def fetch_blinkit_products(
             if not page_products or not next_url:
                 break
             url = next_url if next_url.startswith("http") else f"https://blinkit.com{next_url}"
-            time.sleep(0.1)
+            if use_curl:
+                # Finish remaining pages for this query via curl before parallelizing rest
+                payload_pg = _post_blinkit_via_curl(url, lat=lat, lon=lon, proxy=proxy)
+                if payload_pg is not None:
+                    more_prods, _ = parse_blinkit_payload(payload_pg)
+                    for pid, prod in more_prods.items():
+                        existing = products.get(pid)
+                        if existing is None or (prod.in_stock and not existing.in_stock):
+                            products[pid] = prod
+                break
+            time.sleep(0.05)
 
     return products
 
@@ -794,7 +886,7 @@ def fetch_flipkart_products() -> dict[str, Product]:
     pages_succeeded = 0
     last_exc: Exception | None = None
 
-    with ThreadPoolExecutor(max_workers=min(5, len(urls))) as pool:
+    with ThreadPoolExecutor(max_workers=min(6, len(urls))) as pool:
         futures = {pool.submit(_fetch_flipkart_single_url, url): url for url in urls}
         for fut in as_completed(futures):
             url = futures[fut]
@@ -1022,7 +1114,7 @@ def fetch_karzanddolls_products() -> dict[str, Product]:
     pages_succeeded = 0
     last_exc: Exception | None = None
 
-    with ThreadPoolExecutor(max_workers=min(5, len(paths))) as pool:
+    with ThreadPoolExecutor(max_workers=min(8, len(paths))) as pool:
         futures = {pool.submit(_fetch_karzanddolls_category, path): path for path in paths}
         for fut in as_completed(futures):
             path = futures[fut]
@@ -1135,7 +1227,7 @@ def fetch_redliner_products() -> dict[str, Product]:
     if total_pages <= 1 or not products:
         return products
 
-    with ThreadPoolExecutor(max_workers=min(5, total_pages - 1)) as pool:
+    with ThreadPoolExecutor(max_workers=min(6, total_pages - 1)) as pool:
         futures = {pool.submit(_fetch_redliner_page, p): p for p in range(2, total_pages + 1)}
         for fut in as_completed(futures):
             page = futures[fut]

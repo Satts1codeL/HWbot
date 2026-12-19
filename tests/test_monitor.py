@@ -350,8 +350,8 @@ class MonitorStateAndCliTests(unittest.TestCase):
             monitor.resolve_digest_state_file(custom),
             Path("data/blinkit_seen_digest.json"),
         )
-        self.assertEqual(config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES, 30)
-        self.assertEqual(monitor.parse_args([]).digest_interval, 30)
+        self.assertEqual(config.STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES, 0)
+        self.assertEqual(monitor.parse_args([]).digest_interval, 0)
 
         with TemporaryDirectory() as tmpdir:
             digest_file = Path(tmpdir) / "digest.json"
@@ -985,6 +985,31 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
         }
         blinkit_prods, _ = scraper.parse_blinkit_payload(blinkit_payload)
         self.assertEqual(set(blinkit_prods.keys()), {"blinkit:888001"})
+
+    def test_regression_recovered_listings_filters(self) -> None:
+        should_pass = [
+            # Circle mainline sold at 179/180 with older card original_price 149/167
+            scraper.Product("c1", "Hot Wheels '85 Honda City Turbo II Car", "Hot Wheels", "180", "167", "u", True, None, "Circle", "Mainline"),
+            scraper.Product("c2", "Hot Wheels Party Wagon Die-Cast Car", "Hot Wheels", "179", "149", "u", True, None, "Circle", "Mainline"),
+            scraper.Product("c3", "Hot Wheels DB5 Safari Edition Die-Cast Car", "Hot Wheels", "179", "179", "u", True, None, "Circle", "Mainline"),
+            # FirstCry Formula1 (no space) at discounted 719.1 / MRP 799
+            scraper.Product("f1", "Hot Wheels Premium 2025 Formula1 Aston Martin Aramco #14", "Hot Wheels", "719.1", "799", "u", True, 5, "FirstCry"),
+            # Majorette Wave Collection w/ display case & rubber tires (899) and Isuzu NPR (827.31)
+            scraper.Product("mj1", "Majorette 1965 FORD GT40 MK1 Metal Die Cast Model Car with Display Case and Rubber Tires - Wave 5 Collection", "Majorette", "809.1", "899", "u", True, 5, "FirstCry"),
+            scraper.Product("mj2", "Majorette Isuzu NPR Toyota Sprinter Trueno AE86", "Majorette", "827.31", "1199", "u", True, 5, "FirstCry"),
+            # Karz and Dolls Pop Culture castings whose series tag holds Pop Culture
+            scraper.Product("kd1", "DAIRY DELIVERY MTV", "Hot Wheels", "399", "549", "u", True, None, "Karz and Dolls", "HOT WHEELS POP CULTURE 2024 MIX 3 | pop culture"),
+            scraper.Product("kd2", "KOOL KOMBI HOT WHEELS 80TH ANNIVERSARY", "Hot Wheels", "514", "549", "u", True, None, "Karz and Dolls", "HOT WHEELS PREMIUM POP CULTURE | pop culture"),
+            # Bundle prefix "Set of 2 , Car A and Car B" must not leave "2" as a fantasy segment
+            scraper.Product("r1", "Set of 2 , Honda odyssey and Classic Tv series Batmobile", "Hot Wheels", "358", "358", "u", True, 1, "Redliner", "Hotwheels Mainline"),
+        ]
+        for prod in should_pass:
+            with self.subTest(pid=prod.product_id, title=prod.title):
+                self.assertTrue(monitor.passes_product_filters(prod))
+
+        # Mainline card (mrp=179) mis-tagged as Premium and sold at 499 must still be rejected
+        mistagged = scraper.Product("bad1", "Hot Wheels Premium Honda Civic", "Hot Wheels", "499", "179", "u", True, None, "Circle", "Premium")
+        self.assertFalse(monitor.passes_product_filters(mistagged))
 
 
 if __name__ == "__main__":

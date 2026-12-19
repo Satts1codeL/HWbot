@@ -148,8 +148,11 @@ MAX_BUNDLE_CAR_COUNT = 10
 MRP_MAJORETTE_BASIC = 200
 MRP_MAJORETTE_PREMIUM = 450
 MRP_MAJORETTE_DELUXE = 650
+MRP_MAJORETTE_COLLECTION = 900
 MRP_MAJORETTE_TRANSPORTER = 900
+MRP_MAJORETTE_MOVING_TRAILER = 1200
 MRP_MAJORETTE_5PACK = 1800
+MRP_MAJORETTE_10PACK = 3500
 
 MRP_MATCHBOX_BASIC = 180
 MRP_MATCHBOX_MOVING_PARTS = 400
@@ -183,7 +186,7 @@ MAX_RETRIES = 2
 STATE_FILE = Path(__file__).resolve().parent / "data" / "seen_products.json"
 DIGEST_STATE_FILE = Path(__file__).resolve().parent / "data" / "digest_state.json"
 BOT_SETTINGS_FILE = Path(__file__).resolve().parent / "data" / "bot_settings.json"
-STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES = 30
+STILL_IN_STOCK_DIGEST_INTERVAL_MINUTES = 0
 DIGEST_ITEMS_PER_MESSAGE = 15
 
 # Case-insensitive whole-word/phrase blocklist: matching products are ignored.
@@ -265,6 +268,8 @@ OFFICIAL_PACK_BYPASS_KEYWORDS = [
     "5 pack",
     "5 car",
     "5-car",
+    "5 pieces",
+    "5-pieces",
     "bundle of 5",
     "set of 5",
     "pack of 10",
@@ -272,6 +277,7 @@ OFFICIAL_PACK_BYPASS_KEYWORDS = [
     "10 pack",
     "10 car",
     "10-car",
+    "10 pieces",
     "multipack",
 ]
 
@@ -305,6 +311,7 @@ CAR_BRAND_KEYWORDS = [
     "mazda",
     "subaru",
     "mitsubishi",
+    "mitsubishil",  # common FirstCry typo
     "suzuki",
     "lexus",
     "infiniti",
@@ -313,6 +320,8 @@ CAR_BRAND_KEYWORDS = [
     "scion",
     # German
     "porsche",
+    "porshe",  # common FirstCry typo
+    "trabant",
     "bmw",
     "mercedes",
     "mercedes-benz",
@@ -320,6 +329,7 @@ CAR_BRAND_KEYWORDS = [
     "maybach",
     "audi",
     "volkswagen",
+    "volkwagen",  # common FirstCry typo
     "vw",
     "opel",
     "ruf",
@@ -368,11 +378,14 @@ CAR_BRAND_KEYWORDS = [
     # American
     "ford",
     "chevrolet",
+    "chevorlet",  # common FirstCry typo
     "chevy",
     "chevelle",
     "camaro",
     "corvette",
     "dodge",
+    "doodge",  # common Karz and Dolls typo
+    "glickenhaus",
     "plymouth",
     "pontiac",
     "buick",
@@ -435,6 +448,8 @@ CAR_BRAND_KEYWORDS = [
 # Standalone licensed car model / F1 team names used when titles omit the make
 CAR_MODEL_KEYWORDS = [
     "dino 206",
+    "db5",
+    "kool kombi",
     "skyline",
     "supra",
     "civic",
@@ -517,6 +532,9 @@ CAR_MODEL_KEYWORDS = [
 
 # Movie, TV, and gaming media-related Hot Wheels cars (Fast & Furious, Knight Rider, etc.)
 MEDIA_CAR_KEYWORDS = [
+    "toy story",
+    "mutt cutts",
+    "packin pacer",
     "fast & furious",
     "fast and furious",
     "k.i.t.t.",
