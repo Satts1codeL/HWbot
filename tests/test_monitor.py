@@ -998,6 +998,14 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
             # Majorette Wave Collection w/ display case & rubber tires (899) and Isuzu NPR (827.31)
             scraper.Product("mj1", "Majorette 1965 FORD GT40 MK1 Metal Die Cast Model Car with Display Case and Rubber Tires - Wave 5 Collection", "Majorette", "809.1", "899", "u", True, 5, "FirstCry"),
             scraper.Product("mj2", "Majorette Isuzu NPR Toyota Sprinter Trueno AE86", "Majorette", "827.31", "1199", "u", True, 5, "FirstCry"),
+            scraper.Product("mj3", "Majorette Mazda RX-7 FD3S Jdm Legends - Multi colour", "Majorette", "649", "649", "u", True, 10, "FirstCry"),
+            scraper.Product("mj4", "Majorette Audi RS E Tron GT Die Cast Free Wheel Car", "Majorette", "584.1", "649", "u", True, 10, "FirstCry"),
+            scraper.Product("mj5", "1955 PORSCHE 550 SPYDER", "Majorette", "719", "899", "u", True, None, "Karz and Dolls", "1:64 MAJORETTE PREMIUM CARS | majorette premium cars"),
+            scraper.Product("mj6", "Majorette Collection 1965 Shelby GT350, 1:64 Scale, Rubber Wheels, Screw Display", "Majorette", "899", "899", "u", True, 1, "Redliner", "Majorette"),
+            scraper.Product("mj7", "Majorette Nissan Cefiro A31 Die-Cast Car", "Majorette", "399", "399", "u", True, None, "Circle", "Castheads"),
+            # Explicit licensed 2-car pair written as "Car A + Car B" at 2x mainline MRP
+            scraper.Product("r2", "Audi Quattro + Audi RS5 fastback", "Hot Wheels", "360", "360", "u", True, 1, "Redliner", "Hotwheels Mainline"),
+            scraper.Product("r3", "Land Rover Discovery Sport + Land Rover 6x6", "Matchbox", "360", "360", "u", True, 1, "Redliner", "Matchbox"),
             # Karz and Dolls Pop Culture castings whose series tag holds Pop Culture
             scraper.Product("kd1", "DAIRY DELIVERY MTV", "Hot Wheels", "399", "549", "u", True, None, "Karz and Dolls", "HOT WHEELS POP CULTURE 2024 MIX 3 | pop culture"),
             scraper.Product("kd2", "KOOL KOMBI HOT WHEELS 80TH ANNIVERSARY", "Hot Wheels", "514", "549", "u", True, None, "Karz and Dolls", "HOT WHEELS PREMIUM POP CULTURE | pop culture"),
@@ -1011,6 +1019,17 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
         # Mainline card (mrp=179) mis-tagged as Premium and sold at 499 must still be rejected
         mistagged = scraper.Product("bad1", "Hot Wheels Premium Honda Civic", "Hot Wheels", "499", "179", "u", True, None, "Circle", "Premium")
         self.assertFalse(monitor.passes_product_filters(mistagged))
+        # Unspecified "(1+1)" pair and scalped 300 single mainline must still be rejected
+        self.assertFalse(monitor.passes_product_filters(
+            scraper.Product("bad2", "Datsun 240z (1+1)", "Hot Wheels", "358", "358", "u", True, 1, "Redliner", "Hotwheels Mainline")
+        ))
+        # CCA boxed/scalped at 700 must still be rejected (basic cap stays 400, magnetic 300 passes)
+        self.assertTrue(monitor.passes_product_filters(
+            scraper.Product("cca_mag", "CCA 1967 Beetle Die-Cast Car 1:54 Magnetic", "CCA", "300", "499", "u", True, None, "Circle", "")
+        ))
+        self.assertFalse(monitor.passes_product_filters(
+            scraper.Product("cca_high", "CCA BMW M4 GT3 Die-Cast Car", "CCA", "700", "700", "u", True, None, "Circle", "")
+        ))
 
     def test_target_watchlist_and_search(self) -> None:
         products = {

@@ -190,6 +190,11 @@ def _detect_pack_count(product: Product) -> int | None:
         return 2
     if "hw-5pack" in lowered or "5packs" in lowered:
         return 5
+    # Detect explicit licensed pairs like "Audi Quattro + Audi RS5 fastback" (excludes "(1+1)").
+    if "+" in product.title and not re.search(r"\b\d+\s*\+\s*\d+\b", product.title):
+        parts = _split_bundle_cars(product.title)
+        if 2 <= len(parts) <= 4 and all(is_allowed_car(part) for part in parts):
+            return len(parts)
     return None
 
 
@@ -197,16 +202,35 @@ _MAJORETTE_MOVING_TRAILER_PATTERN = _compile_keyword_pattern(
     ["moving trailer", "isuzu npr"]
 )
 _MAJORETTE_COLLECTION_PATTERN = _compile_keyword_pattern(
-    ["with display case and rubber tires", "rubber tires", "wave 1 collection", "wave 2 collection", "wave 3 collection", "wave 4 collection", "wave 5 collection", "wave 6 collection"]
+    [
+        "with display case and rubber tires",
+        "rubber tires",
+        "rubber wheels",
+        "screw display",
+        "majorette collection",
+        "auto collection",
+        "wave 1 collection",
+        "wave 2 collection",
+        "wave 3 collection",
+        "wave 4 collection",
+        "wave 5 collection",
+        "wave 6 collection",
+        "wave 1",
+        "wave 2",
+        "wave 3",
+        "wave 4",
+        "wave 5",
+        "wave 6",
+    ]
 )
 _MAJORETTE_TRANSPORTER_PATTERN = _compile_keyword_pattern(
     ["transporter", "city transporter", "transport", "wagon trailer"]
 )
 _MAJORETTE_DELUXE_PATTERN = _compile_keyword_pattern(
-    ["deluxe", "dtm", "bmw edition", "black edition", "display case", "with display", "collections", "tune ups"]
+    ["deluxe", "dtm", "bmw edition", "black edition", "jdm legends", "display case", "with display", "collections", "tune ups"]
 )
 _MAJORETTE_PREMIUM_PATTERN = _compile_keyword_pattern(
-    ["premium", "racing", "showroom", "vintage", "jdm legends"]
+    ["premium", "racing", "showroom", "vintage", "castheads"]
 )
 _MATCHBOX_COLLECTORS_PATTERN = _compile_keyword_pattern(
     ["collectors", "collector", "working rigs", "adventure pack", "convoys", "convoy", "superfast"]
@@ -378,6 +402,17 @@ def passes_mrp_filter(product: Product) -> bool:
         else:
             max_allowed = pack_count * unit_cap
         return price <= max_allowed
+
+    # Official retailers (FirstCry, Karz and Dolls) sell Majorette singles at MRP/discount
+    # even when titles omit tier words like "Deluxe" / "Collection".
+    if (
+        brand_key == "majorette"
+        and product.store in ("FirstCry", "Karz and Dolls")
+        and mrp is not None
+        and 0 < mrp <= config.MRP_MAJORETTE_COLLECTION
+        and price <= mrp + 1
+    ):
+        return True
 
     if _UNCOUNTED_BUNDLE_PATTERN.search(haystack):
         return price <= unit_cap
