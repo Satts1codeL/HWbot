@@ -284,6 +284,8 @@ def _detect_unit_mrp_cap(product: Product) -> int:
     if brand_key == "cca":
         if _CCA_ACRYLIC_PATTERN.search(haystack):
             return config.MRP_CCA_ACRYLIC
+        if product.store == "Circle":
+            return getattr(config, "MRP_CCA_CIRCLE_OFFER", config.MRP_CCA_BASIC)
         return config.MRP_CCA_BASIC
 
     if _TEAM_TRANSPORT_PATTERN.search(haystack):

@@ -1023,9 +1023,15 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
         self.assertFalse(monitor.passes_product_filters(
             scraper.Product("bad2", "Datsun 240z (1+1)", "Hot Wheels", "358", "358", "u", True, 1, "Redliner", "Hotwheels Mainline")
         ))
-        # CCA boxed/scalped at 700 must still be rejected (basic cap stays 400, magnetic 300 passes)
+        # CCA basic: Circle allows up to 550 for counter-offers; other stores stay capped at 400; 700 rejected everywhere
         self.assertTrue(monitor.passes_product_filters(
             scraper.Product("cca_mag", "CCA 1967 Beetle Die-Cast Car 1:54 Magnetic", "CCA", "300", "499", "u", True, None, "Circle", "")
+        ))
+        self.assertTrue(monitor.passes_product_filters(
+            scraper.Product("cca_offer", "CCA BMW M4 GT3 Die-Cast Car", "CCA", "550", "599", "u", True, None, "Circle", "")
+        ))
+        self.assertFalse(monitor.passes_product_filters(
+            scraper.Product("cca_red_550", "CCA BMW M4 GT3 Die-Cast Car", "CCA", "550", "550", "u", True, 1, "Redliner", "cca")
         ))
         self.assertFalse(monitor.passes_product_filters(
             scraper.Product("cca_high", "CCA BMW M4 GT3 Die-Cast Car", "CCA", "700", "700", "u", True, None, "Circle", "")
