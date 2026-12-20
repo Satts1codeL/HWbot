@@ -20,8 +20,9 @@ class AlertEvent:
     """Represents a stock or new-listing alert to be sent."""
 
     product: Product
-    event_type: str  # "IN_STOCK", "RESTOCK", or "OUT_OF_STOCK"
+    event_type: str  # "IN_STOCK", "RESTOCK", "PRICE_DROP", or "OUT_OF_STOCK"
     priority: bool
+    target: bool = False
 
     @property
     def tag(self) -> str:
@@ -33,6 +34,8 @@ class AlertEvent:
         }
         base_tag = tag_map.get(self.event_type, self.event_type)
         parts = []
+        if self.target:
+            parts.append("🎯 TARGET")
         if self.priority:
             parts.append("🔥 PRIORITY")
         parts.append(base_tag)
@@ -151,6 +154,55 @@ def format_still_in_stock_digests(
             lines.append(
                 f'{num}. {prio}<a href="{safe_url}">{safe_title}</a> '
                 f"— {price_text} ({stock_text}) [{store_text}]"
+            )
+        offset += len(chunk)
+        messages.append("\n".join(lines))
+    return messages
+
+
+def format_search_results(
+    query: str,
+    matches: list[tuple[Product, bool]],
+    per_message: int = 12,
+    max_items: int = 20,
+) -> list[str]:
+    """Render Telegram HTML message(s) for /search and /watch instant checks.
+
+    Each entry in `matches` is `(product, is_at_mrp)`.
+    """
+    safe_query = html.escape(query)
+    if not matches:
+        return [
+            f"🔎 <b>Search:</b> {safe_query}\n"
+            "No live in-stock listings found across enabled stores right now."
+        ]
+
+    total = len(matches)
+    shown = matches[: max(1, max_items)]
+    chunk_size = max(1, per_message)
+    chunks = [shown[i : i + chunk_size] for i in range(0, len(shown), chunk_size)]
+    total_chunks = len(chunks)
+
+    messages: list[str] = []
+    offset = 0
+    for idx, chunk in enumerate(chunks, start=1):
+        part_suffix = f" ({idx}/{total_chunks})" if total_chunks > 1 else ""
+        truncated_note = f" (showing top {len(shown)})" if total > len(shown) and idx == 1 else ""
+        lines = [
+            f"🔎 <b>Search: {safe_query}</b> — {total} match(es){truncated_note}{part_suffix}",
+            "",
+        ]
+        for num, (p, is_at_mrp) in enumerate(chunk, start=offset + 1):
+            mrp_badge = "✅ MRP" if is_at_mrp else "⚠️ Above MRP"
+            safe_title = html.escape(p.title)
+            safe_url = html.escape(p.url)
+            price_text = html.escape(format_price_line(p.price, p.mrp))
+            stock_text = html.escape(_format_digest_stock(p))
+            store_text = html.escape(p.store)
+            cond_suffix = f" • {html.escape(p.condition)}" if p.condition else ""
+            lines.append(
+                f'{num}. <a href="{safe_url}">{safe_title}</a>\n'
+                f"   💰 {price_text} [{mrp_badge}] • {stock_text} • {store_text}{cond_suffix}"
             )
         offset += len(chunk)
         messages.append("\n".join(lines))

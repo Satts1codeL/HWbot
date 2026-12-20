@@ -14,6 +14,7 @@ import monitor
 from notifier import (
     AlertEvent,
     TelegramNotifier,
+    format_search_results,
     format_still_in_stock_digests,
     format_telegram_message,
 )
@@ -1010,6 +1011,54 @@ class NewStoresAndMrpFilterTests(unittest.TestCase):
         # Mainline card (mrp=179) mis-tagged as Premium and sold at 499 must still be rejected
         mistagged = scraper.Product("bad1", "Hot Wheels Premium Honda Civic", "Hot Wheels", "499", "179", "u", True, None, "Circle", "Premium")
         self.assertFalse(monitor.passes_product_filters(mistagged))
+
+    def test_target_watchlist_and_search(self) -> None:
+        products = {
+            "1": scraper.Product("1", "Hot Wheels Nissan Skyline GT-R (R34)", "Hot Wheels", "179", "179", "https://example.com/1", True, 2, "Redliner", "Hotwheels Mainline"),
+            "2": scraper.Product("2", "Hot Wheels Nissan Skyline GTR R34", "Hot Wheels", "499", "179", "https://example.com/2", True, 1, "Circle", "Mainline"),
+            "3": scraper.Product("3", "Hot Wheels Porsche 911 GT3", "Hot Wheels", "179", "179", "https://example.com/3", True, 3, "FirstCry"),
+            "4": scraper.Product("4", "Hot Wheels Bone Shaker", "Hot Wheels", "179", "179", "https://example.com/4", True, 1, "Redliner", "Hotwheels Mainline"),
+        }
+
+        # 1. Search matches both GT-R and GTR and puts MRP first
+        matches = monitor.search_products(products, "skyline r34")
+        self.assertEqual([p.product_id for p, _ in matches], ["1", "2"])
+        self.assertEqual([at_mrp for _, at_mrp in matches], [True, False])
+
+        # 2. Search HTML formatting shows MRP vs Above MRP badges
+        msgs = format_search_results("skyline r34", matches)
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("✅ MRP", msgs[0])
+        self.assertIn("⚠️ Above MRP", msgs[0])
+
+        # 3. Target alerts badge with 🎯 TARGET, sort first, and bypass car-brand/tier filters while enforcing MRP
+        alerts, _, _ = monitor.evaluate_alerts(
+            products,
+            {},
+            allowed_tiers=("premium",),
+            targets=("bone shaker", "skyline r34"),
+        )
+        self.assertEqual([a.product.product_id for a in alerts], ["1", "4"])
+        self.assertTrue(all(a.target for a in alerts))
+        self.assertIn("🎯 TARGET", alerts[0].tag)
+
+        # 4. Telegram /watch, /targets, /unwatch, /search commands
+        settings: dict = {}
+        reply_w, _ = monitor.apply_telegram_command("/watch Ferrari F40", settings)
+        self.assertIn("Ferrari F40", reply_w)
+        self.assertEqual(settings["targets"], ["Ferrari F40"])
+        self.assertEqual(settings["pending_searches"], ["Ferrari F40"])
+
+        reply_t, _ = monitor.apply_telegram_command("/targets", settings)
+        self.assertIn("Ferrari F40", reply_t)
+
+        reply_s, _ = monitor.apply_telegram_command("/search Civic Type R", settings)
+        self.assertIn("Civic Type R", reply_s)
+        self.assertIn("Civic Type R", settings["pending_searches"])
+
+        reply_u, _ = monitor.apply_telegram_command("/unwatch ferrari f40", settings)
+        self.assertIn("Removed", reply_u)
+        self.assertNotIn("targets", settings)
 
 
 if __name__ == "__main__":

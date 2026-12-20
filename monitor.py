@@ -21,6 +21,7 @@ from notifier import (
     AlertEvent,
     TelegramNotifier,
     format_console_preview,
+    format_search_results,
     format_still_in_stock_digests,
 )
 from scraper import Product, fetch_all_products_with_errors
@@ -657,12 +658,85 @@ def _resolve_target_tiers(raw_tiers: str) -> tuple[str, ...]:
     return tuple(resolved)
 
 
+def matches_query(product: Product, query: str) -> bool:
+    """Return True if every token in `query` matches product text/brand/series/models."""
+    tokens = [tok for tok in re.split(r"\s+", (query or "").strip().lower()) if tok]
+    if not tokens:
+        return False
+    haystack = " ".join(
+        part
+        for part in (product.title, product.brand, product.series, product.included_models)
+        if part
+    ).lower()
+    # Normalize hyphens/apostrophes gently so e.g. "gt-r" matches "gtr" and "gt-r".
+    compact_haystack = re.sub(r"[-']", "", haystack)
+    for tok in tokens:
+        compact_tok = re.sub(r"[-']", "", tok)
+        if tok not in haystack and compact_tok not in compact_haystack:
+            return False
+    return True
+
+
+def matches_any_target(product: Product, targets: tuple[str, ...] | list[str]) -> bool:
+    """Return True if `product` matches any casting on the target watchlist."""
+    return any(matches_query(product, t) for t in targets if t and t.strip())
+
+
+def search_products(
+    live_products: dict[str, Product],
+    query: str,
+    in_stock_only: bool = True,
+) -> list[tuple[Product, bool]]:
+    """Search live products for `query`, returning `(product, is_at_mrp)` sorted by MRP then price."""
+    results: list[tuple[Product, bool]] = []
+    for product in live_products.values():
+        if in_stock_only and not product.in_stock:
+            continue
+        if not matches_query(product, query):
+            continue
+        results.append((product, passes_mrp_filter(product)))
+    results.sort(
+        key=lambda item: (
+            not item[1],
+            _parse_numeric_price(item[0].price)
+            if _parse_numeric_price(item[0].price) is not None
+            else float("inf"),
+            item[0].store,
+            item[0].title,
+        )
+    )
+    return results
+
+
+def _merge_targets(
+    settings: dict[str, Any],
+    cli_watch: str = "",
+) -> tuple[str, ...]:
+    merged: list[str] = []
+    seen_lower: set[str] = set()
+    sources: list[str] = []
+    sources.extend(getattr(config, "WATCH_TARGETS", ()))
+    raw_saved = settings.get("targets")
+    if isinstance(raw_saved, list):
+        sources.extend(str(t) for t in raw_saved if isinstance(t, str))
+    if cli_watch.strip():
+        sources.extend(part.strip() for part in cli_watch.split(",") if part.strip())
+    for item in sources:
+        clean = item.strip()
+        key = clean.lower()
+        if clean and key not in seen_lower:
+            seen_lower.add(key)
+            merged.append(clean)
+    return tuple(merged)
+
+
 def evaluate_alerts(
     live_products: dict[str, Product],
     previous_state: dict[str, dict[str, Any]],
     allowed_tiers: tuple[str, ...] | None = None,
     sort_by: str | None = None,
     allowed_brands: tuple[str, ...] | None = None,
+    targets: tuple[str, ...] | list[str] = (),
 ) -> tuple[list[AlertEvent], int, int]:
     """Compare live products against previous state and build AlertEvents."""
     alerts: list[AlertEvent] = []
@@ -672,7 +746,13 @@ def evaluate_alerts(
 
     for pid in sorted(live_products.keys()):
         product = live_products[pid]
-        if not passes_product_filters(
+        is_target = bool(targets) and matches_any_target(product, targets)
+        if is_target:
+            # Targets bypass brand/tier/car-brand filters but still respect MRP and exclusions.
+            if not passes_mrp_filter(product):
+                excluded_count += 1
+                continue
+        elif not passes_product_filters(
             product, allowed_tiers=allowed_tiers, allowed_brands=allowed_brands
         ):
             excluded_count += 1
@@ -684,32 +764,58 @@ def evaluate_alerts(
         if prev is None:
             event_type = "IN_STOCK" if product.in_stock else "OUT_OF_STOCK"
             alerts.append(
-                AlertEvent(product=product, event_type=event_type, priority=priority)
+                AlertEvent(
+                    product=product,
+                    event_type=event_type,
+                    priority=priority,
+                    target=is_target,
+                )
             )
         else:
             was_in_stock = bool(prev.get("in_stock", False))
             if not was_in_stock and product.in_stock:
                 alerts.append(
-                    AlertEvent(product=product, event_type="RESTOCK", priority=priority)
+                    AlertEvent(
+                        product=product,
+                        event_type="RESTOCK",
+                        priority=priority,
+                        target=is_target,
+                    )
                 )
             elif was_in_stock and not product.in_stock:
                 alerts.append(
-                    AlertEvent(product=product, event_type="OUT_OF_STOCK", priority=priority)
+                    AlertEvent(
+                        product=product,
+                        event_type="OUT_OF_STOCK",
+                        priority=priority,
+                        target=is_target,
+                    )
                 )
             elif was_in_stock and product.in_stock and _is_significant_price_drop(
                 prev.get("price"), product.price
             ):
                 alerts.append(
-                    AlertEvent(product=product, event_type="PRICE_DROP", priority=priority)
+                    AlertEvent(
+                        product=product,
+                        event_type="PRICE_DROP",
+                        priority=priority,
+                        target=is_target,
+                    )
                 )
 
     if sort_mode == "priority":
         alerts.sort(
-            key=lambda a: (not a.priority, _EVENT_ORDER.get(a.event_type, 9), a.product.title)
+            key=lambda a: (
+                not a.target,
+                not a.priority,
+                _EVENT_ORDER.get(a.event_type, 9),
+                a.product.title,
+            )
         )
     else:
         alerts.sort(
             key=lambda a: (
+                not a.target,
                 _EVENT_ORDER.get(a.event_type, 9),
                 *_product_sort_key(a.product, a.priority, sort_mode),
             )
@@ -755,6 +861,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=_VALID_SORT_MODES,
         default=None,
         help="Sort order for alerts/digests: priority, price, store, tier, or discount (default: priority).",
+    )
+    parser.add_argument(
+        "--search",
+        type=str,
+        default="",
+        help="Search live listings for a specific model (e.g. --search 'Ferrari F40') and exit.",
+    )
+    parser.add_argument(
+        "--watch",
+        type=str,
+        default="",
+        help="Comma-separated target castings to highlight (merged with Telegram /watch list).",
     )
     parser.add_argument(
         "--state-file",
@@ -825,8 +943,13 @@ def save_bot_settings(settings_file: Path, settings: dict[str, Any]) -> None:
     )
 
 
+_COMMANDS_MENU_VERSION = 2
 _TELEGRAM_BOT_COMMANDS = [
-    {"command": "status", "description": "Show active websites, brands, tiers, sort & status"},
+    {"command": "search", "description": "Search live listings for a model (e.g. /search Ferrari F40)"},
+    {"command": "watch", "description": "Track a specific casting (e.g. /watch Skyline R34)"},
+    {"command": "unwatch", "description": "Remove a target casting (or /unwatch all)"},
+    {"command": "targets", "description": "List all watched target castings"},
+    {"command": "status", "description": "Show active websites, brands, tiers, sort & targets"},
     {"command": "stores", "description": "Filter websites (e.g. /stores circle,redliner or all)"},
     {"command": "brands", "description": "Filter brands (hotwheels,majorette,matchbox,cca,all)"},
     {"command": "tiers", "description": "Filter tiers (mainline,silver,premium,team-transport,pack,all)"},
@@ -842,16 +965,19 @@ def _format_bot_status(settings: dict[str, Any]) -> str:
     stores = settings.get("stores") or list(config.ENABLED_STORES)
     brands = settings.get("brands") or []
     tiers = settings.get("tiers") or []
+    targets = list(_merge_targets(settings))
     sort_mode = settings.get("sort") or getattr(config, "DEFAULT_ALERT_SORT", "priority")
     paused = bool(settings.get("paused", False))
     brand_label = ", ".join(brands) if brands else "all"
     tier_label = ", ".join(tiers) if tiers else "all"
+    target_label = ", ".join(targets) if targets else "none"
     state_label = "⏸️ PAUSED" if paused else "▶️ RUNNING"
     return (
         f"<b>🤖 HWbot Settings ({state_label})</b>\n"
         f"🏬 <b>Websites:</b> {', '.join(stores)}\n"
         f"🏎️ <b>Brands:</b> {brand_label}\n"
         f"🏷️ <b>Tiers:</b> {tier_label}\n"
+        f"🎯 <b>Targets:</b> {target_label}\n"
         f"↕️ <b>Sort:</b> {sort_mode}"
     )
 
@@ -860,6 +986,10 @@ def _format_bot_help(settings: dict[str, Any]) -> str:
     return (
         f"{_format_bot_status(settings)}\n\n"
         "<b>Commands:</b>\n"
+        "• <code>/search Ferrari F40</code> — search live stock across all stores\n"
+        "• <code>/watch Skyline R34</code> — track a target casting (alerts first with 🎯)\n"
+        "• <code>/unwatch Skyline R34</code> (or <code>all</code>) — stop tracking\n"
+        "• <code>/targets</code> — list watched castings\n"
         "• <code>/stores circle,redliner</code> (or <code>all</code>)\n"
         "  Valid: FirstCry, Blinkit, Karz and Dolls (knd), Redliner, Circle, Flipkart\n"
         "• <code>/brands hotwheels,majorette,matchbox,cca</code> (or <code>all</code>)\n"
@@ -894,6 +1024,65 @@ def apply_telegram_command(
     if cmd_token == "/resume":
         settings["paused"] = False
         return "▶️ Alerts resumed!\n" + _format_bot_status(settings), False
+
+    if cmd_token in ("/targets", "/watchlist"):
+        active = list(_merge_targets(settings))
+        if not active:
+            return (
+                "🎯 No target castings yet.\n"
+                "Add one with <code>/watch Ferrari F40</code> or search with <code>/search Ferrari F40</code>.",
+                False,
+            )
+        lines = ["<b>🎯 Watched Targets:</b>"]
+        for idx, t in enumerate(active, start=1):
+            lines.append(f"{idx}. {t}")
+        lines.append("\nRemove with <code>/unwatch &lt;name&gt;</code> or <code>/unwatch all</code>.")
+        return "\n".join(lines), False
+
+    if cmd_token in ("/watch", "/target"):
+        if not arg_text:
+            return "Usage: <code>/watch Ferrari F40</code>", False
+        clean_target = re.sub(r"\s+", " ", arg_text).strip()
+        existing = list(settings.get("targets") or [])
+        if clean_target.lower() not in {t.lower() for t in existing}:
+            existing.append(clean_target)
+            settings["targets"] = existing
+        pending = list(settings.get("pending_searches") or [])
+        if clean_target.lower() not in {q.lower() for q in pending}:
+            pending.append(clean_target)
+            settings["pending_searches"] = pending
+        return (
+            f"🎯 Now tracking <b>{clean_target}</b>!\n"
+            "Checking live stock across enabled stores right now...",
+            False,
+        )
+
+    if cmd_token == "/unwatch":
+        if not arg_text:
+            return "Usage: <code>/unwatch Ferrari F40</code> or <code>/unwatch all</code>", False
+        if arg_text.lower() == "all":
+            settings.pop("targets", None)
+            return "✅ Cleared all watched target castings.", False
+        existing = list(settings.get("targets") or [])
+        needle = arg_text.strip().lower()
+        remaining = [t for t in existing if t.lower() != needle]
+        if len(remaining) == len(existing):
+            return f"ℹ️ <b>{arg_text}</b> was not on your target list.", False
+        if remaining:
+            settings["targets"] = remaining
+        else:
+            settings.pop("targets", None)
+        return f"✅ Removed <b>{arg_text}</b> from your target list.", False
+
+    if cmd_token in ("/search", "/find"):
+        if not arg_text:
+            return "Usage: <code>/search Ferrari F40</code>", False
+        clean_query = re.sub(r"\s+", " ", arg_text).strip()
+        pending = list(settings.get("pending_searches") or [])
+        if clean_query.lower() not in {q.lower() for q in pending}:
+            pending.append(clean_query)
+            settings["pending_searches"] = pending
+        return f"🔎 Searching live stock for <b>{clean_query}</b>...", False
 
     if cmd_token == "/stores":
         if not arg_text:
@@ -977,9 +1166,10 @@ def process_telegram_commands(
 ) -> tuple[dict[str, Any], bool]:
     """Poll Telegram for new commands, update `settings_file`, and send replies."""
     settings = load_bot_settings(settings_file)
-    if register_menu and not settings.get("commands_registered"):
+    if register_menu and settings.get("commands_version") != _COMMANDS_MENU_VERSION:
         notifier.register_commands(_TELEGRAM_BOT_COMMANDS)
         settings["commands_registered"] = True
+        settings["commands_version"] = _COMMANDS_MENU_VERSION
         save_bot_settings(settings_file, settings)
 
     raw_offset = settings.get("last_update_id")
@@ -1262,7 +1452,22 @@ def _run_once(
             register_menu=(args.loop > 0),
         )
 
-    if bot_settings.get("paused") and not args.dry_run and not args.seed and not command_digest_now:
+    pending_searches = [
+        str(q).strip()
+        for q in (bot_settings.get("pending_searches") or [])
+        if isinstance(q, str) and str(q).strip()
+    ]
+    cli_search = getattr(args, "search", "").strip()
+    if cli_search:
+        pending_searches.append(cli_search)
+
+    if (
+        bot_settings.get("paused")
+        and not args.dry_run
+        and not args.seed
+        and not command_digest_now
+        and not pending_searches
+    ):
         logger.info("Monitor is paused via Telegram (/resume to unpause); skipping cycle.")
         return 0
 
@@ -1295,15 +1500,17 @@ def _run_once(
     else:
         sort_mode = getattr(config, "DEFAULT_ALERT_SORT", "priority")
 
+    active_targets = _merge_targets(bot_settings, getattr(args, "watch", ""))
     force_digest_now = bool(args.digest_now or command_digest_now)
     state_exists = state_file.exists()
     previous_state = load_state(state_file)
 
     logger.info(
-        "Fetching listings across [%s] | brands=%s | tiers=%s | sort=%s (pcode=%s, lat=%s, lon=%s)...",
+        "Fetching listings across [%s] | brands=%s | tiers=%s | targets=%s | sort=%s (pcode=%s, lat=%s, lon=%s)...",
         ", ".join(target_stores),
         ",".join(target_brands) if target_brands else "all",
         ",".join(target_tiers) if target_tiers else "all",
+        ",".join(active_targets) if active_targets else "none",
         sort_mode,
         pincode,
         lat,
@@ -1352,6 +1559,39 @@ def _run_once(
         logger.warning("All configured store fetches failed; skipping state update.")
         return 1
 
+    # One-shot CLI --search mode: print matches and exit without touching state
+    if cli_search:
+        matches = search_products(live_products, cli_search, in_stock_only=True)
+        print(f"\n=== SEARCH: {cli_search!r} ({len(matches)} live in-stock match(es)) ===")
+        max_results = int(getattr(config, "SEARCH_MAX_RESULTS", 20))
+        if not matches:
+            print("No matching in-stock listings found right now.")
+        for idx, (prod, at_mrp) in enumerate(matches[:max_results], start=1):
+            badge = "MRP" if at_mrp else "ABOVE MRP"
+            cond = f" | Cond: {prod.condition}" if prod.condition else ""
+            qty = f" | {prod.stock_qty} left" if prod.stock_qty is not None else ""
+            mrp_part = f" (MRP {prod.mrp})" if prod.mrp and prod.mrp != prod.price else ""
+            print(f"{idx}. [{prod.store} | {badge}] {prod.title} — ₹{prod.price}{mrp_part}{qty}{cond}")
+            print(f"   {prod.url}")
+        return 0
+
+    # Deliver any pending Telegram /search or /watch instant stock lookups
+    if pending_searches and not args.dry_run and bot_token and chat_id:
+        search_notifier = TelegramNotifier(bot_token=bot_token, chat_id=chat_id)
+        max_results = int(getattr(config, "SEARCH_MAX_RESULTS", 20))
+        for query in pending_searches:
+            matches = search_products(live_products, query, in_stock_only=True)
+            msgs = format_search_results(query, matches, max_items=max_results)
+            try:
+                search_notifier.send_html_messages(msgs, disable_web_page_preview=True)
+            except Exception as exc:
+                logger.warning("Failed to send search results for %r: %s", query, exc)
+        latest_settings = load_bot_settings(settings_file)
+        latest_settings.pop("pending_searches", None)
+        save_bot_settings(settings_file, latest_settings)
+        if bot_settings.get("paused") and not args.seed and not command_digest_now:
+            return 0
+
     # Explicit --seed or automatic first-run seeding (for real runs)
     if args.seed or (not state_exists and not args.dry_run):
         reason = "--seed flag" if args.seed else "first run (state file missing)"
@@ -1361,6 +1601,7 @@ def _run_once(
             allowed_tiers=target_tiers,
             sort_by=sort_mode,
             allowed_brands=target_brands,
+            targets=active_targets,
         )
         priority_count = sum(1 for a in alerts if a.priority)
         logger.info(
@@ -1415,6 +1656,7 @@ def _run_once(
         allowed_tiers=target_tiers,
         sort_by=sort_mode,
         allowed_brands=target_brands,
+        targets=active_targets,
     )
     priority_count = sum(1 for a in alerts if a.priority)
     logger.info(

@@ -119,6 +119,11 @@ CIRCLE_HIGH_PRICE_LIMIT = 400
 # Valid canonical brands: "hotwheels", "majorette", "matchbox", "cca"
 ENABLED_BRANDS: tuple[str, ...] = ()
 
+# Optional static target watchlist (merged with Telegram /watch targets).
+# Example: ("Ferrari F40", "Skyline R34", "Porsche 911 GT3")
+WATCH_TARGETS: tuple[str, ...] = ()
+SEARCH_MAX_RESULTS = 20
+
 # Partial/search-ranked marketplaces can rotate items off page 1 between polls;
 # wait this many consecutive missing polls before marking an item out of stock.
 PARTIAL_CATALOG_STORES = ("Flipkart", "Circle")
